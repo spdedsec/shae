@@ -81,7 +81,7 @@ pub fn collect_bundle_opts(
 
         let raw_bytes = fs::read(&current_path)?;
         let is_precompiled = raw_bytes.starts_with(crate::chunk::BYTECODE_MAGIC)
-            || current_path.extension().map_or(false, |ext| ext == "shaec");
+            || current_path.extension().is_some_and(|ext| ext == "shaec");
 
         let (source_opt, bytecode_opt) = if is_precompiled {
             (None, Some(raw_bytes))
@@ -111,58 +111,53 @@ pub fn collect_bundle_opts(
             }
         }
 
-        if !strip_source {
-            if let Some(source) = &source_opt {
-                archive.files.insert(path_str.clone(), source.clone());
-                if let Ok(rel) = current_path.strip_prefix(&entry_dir) {
-                    let rel_str = rel.to_string_lossy().to_string();
-                    archive.files.insert(rel_str.clone(), source.clone());
-                    archive
-                        .files
-                        .insert(format!("./{}", rel_str), source.clone());
-                }
+        if !strip_source && let Some(source) = &source_opt {
+            archive.files.insert(path_str.clone(), source.clone());
+            if let Ok(rel) = current_path.strip_prefix(&entry_dir) {
+                let rel_str = rel.to_string_lossy().to_string();
+                archive.files.insert(rel_str.clone(), source.clone());
+                archive
+                    .files
+                    .insert(format!("./{}", rel_str), source.clone());
             }
         }
 
         // Parse AST to discover local imports
-        if let Some(source) = &source_opt {
-            if let Ok(tokens) = crate::lexer::tokenize(source) {
-                if let Ok(program) = crate::parser::parse(tokens) {
-                    for stmt in &program.statements {
-                        if let crate::ast::StmtKind::Use { path, .. } = &stmt.kind {
-                            if path.starts_with("std:") || path.starts_with("std::") {
-                                continue;
-                            }
+        if let Some(source) = &source_opt
+            && let Ok(tokens) = crate::lexer::tokenize(source)
+            && let Ok(program) = crate::parser::parse(tokens)
+        {
+            for stmt in &program.statements {
+                if let crate::ast::StmtKind::Use { path, .. } = &stmt.kind {
+                    if path.starts_with("std:") || path.starts_with("std::") {
+                        continue;
+                    }
 
-                            let parent = current_path.parent().unwrap_or(Path::new("."));
-                            let base = if path.starts_with("./") || path.starts_with("../") {
-                                parent.join(path)
-                            } else if let Some(pkg_file) =
-                                crate::pkg::resolve_package_file(parent, path)
-                            {
-                                pkg_file
-                            } else {
-                                parent.join(path)
-                            };
+                    let parent = current_path.parent().unwrap_or(Path::new("."));
+                    let base = if path.starts_with("./") || path.starts_with("../") {
+                        parent.join(path)
+                    } else if let Some(pkg_file) = crate::pkg::resolve_package_file(parent, path) {
+                        pkg_file
+                    } else {
+                        parent.join(path)
+                    };
 
-                            let dep_path = if base.exists() {
-                                base
-                            } else if base.with_extension("shae").exists() {
-                                base.with_extension("shae")
-                            } else if base.with_extension("shaec").exists() {
-                                base.with_extension("shaec")
-                            } else {
-                                base
-                            };
+                    let dep_path = if base.exists() {
+                        base
+                    } else if base.with_extension("shae").exists() {
+                        base.with_extension("shae")
+                    } else if base.with_extension("shaec").exists() {
+                        base.with_extension("shaec")
+                    } else {
+                        base
+                    };
 
-                            if let Ok(canonical_dep) = dep_path.canonicalize() {
-                                if canonical_dep.is_file() {
-                                    queue.push(canonical_dep);
-                                }
-                            } else if dep_path.is_file() {
-                                queue.push(dep_path);
-                            }
+                    if let Ok(canonical_dep) = dep_path.canonicalize() {
+                        if canonical_dep.is_file() {
+                            queue.push(canonical_dep);
                         }
+                    } else if dep_path.is_file() {
+                        queue.push(dep_path);
                     }
                 }
             }
@@ -204,7 +199,6 @@ pub fn strip_existing_payload(bytes: &mut Vec<u8>) {
             if bytes.len() >= old_payload_len + trailer_len {
                 let orig_len = bytes.len() - (old_payload_len + trailer_len);
                 bytes.truncate(orig_len);
-                return;
             }
         }
     }
@@ -266,10 +260,11 @@ pub fn create_standalone_binary_from_stub(
     // If stub already has an embedded bundle payload, strip it cleanly
     strip_existing_payload(&mut exe_bytes);
 
-    if let Some(parent) = output_binary.parent() {
-        if !parent.as_os_str().is_empty() && !parent.exists() {
-            fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = output_binary.parent()
+        && !parent.as_os_str().is_empty()
+        && !parent.exists()
+    {
+        fs::create_dir_all(parent)?;
     }
 
     let mut out_file = fs::File::create(output_binary)?;
@@ -346,7 +341,9 @@ pub fn read_embedded_bundle(exe_path: &Path) -> io::Result<Option<BundleArchive>
         if magic_buf == STANDALONE_MAGIC {
             let payload_len = u64::from_be_bytes(len_bytes);
             if file_len >= standalone_trailer_len + payload_len {
-                file.seek(SeekFrom::End(-((standalone_trailer_len + payload_len) as i64)))?;
+                file.seek(SeekFrom::End(
+                    -((standalone_trailer_len + payload_len) as i64),
+                ))?;
                 let mut payload = vec![0u8; payload_len as usize];
                 file.read_exact(&mut payload)?;
                 if let Ok(archive) = serde_json::from_slice::<BundleArchive>(&payload) {

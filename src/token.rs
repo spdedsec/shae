@@ -13,13 +13,13 @@ pub enum StrPart {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
     // Keywords
-    Struct, // struct
-    Enum,   // enum
-    Match,  // match
-    Select, // select
-    Case,   // case
+    Struct,  // struct
+    Enum,    // enum
+    Match,   // match
+    Select,  // select
+    Case,    // case
     Default, // default
-    Chan,   // chan
+    Chan,    // chan
 
     // Symbols
     FatArrow,   // =>

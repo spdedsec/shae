@@ -2,8 +2,8 @@ use crate::chunk::Chunk;
 use crate::gc::{GcHeap, GcStats};
 use crate::opcode::OpCode;
 use crate::value::{
-    resolve_index, resolve_int_index, Closure, CompiledFunction, IndexError, Upvalue,
-    UpvalueLocation, Value,
+    Closure, CompiledFunction, IndexError, Upvalue, UpvalueLocation, Value, resolve_index,
+    resolve_int_index,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -146,14 +146,11 @@ impl VM {
         if func.get_jit_fn().is_none()
             && invocations >= self.jit_threshold
             && crate::jit::JitEngine::can_compile(func)
+            && let Some(engine) = &self.jit_engine
+            && let Ok(mut eng) = engine.lock()
+            && let Ok(fn_ptr) = eng.compile_function(func)
         {
-            if let Some(engine) = &self.jit_engine {
-                if let Ok(mut eng) = engine.lock() {
-                    if let Ok(fn_ptr) = eng.compile_function(func) {
-                        func.set_jit_fn(fn_ptr);
-                    }
-                }
-            }
+            func.set_jit_fn(fn_ptr);
         }
 
         if let Some(jit_fn) = func.get_jit_fn() {
@@ -276,12 +273,11 @@ impl VM {
 
         func.record_loop_iteration();
 
-        if func.get_osr_fn().is_none() {
-            if let Some(engine) = &self.jit_engine {
-                if let Ok(mut eng) = engine.lock() {
-                    let _ = eng.compile_function(&func);
-                }
-            }
+        if func.get_osr_fn().is_none()
+            && let Some(engine) = &self.jit_engine
+            && let Ok(mut eng) = engine.lock()
+        {
+            let _ = eng.compile_function(&func);
         }
 
         let osr_fn = func.get_osr_fn()?;
@@ -485,10 +481,11 @@ impl VM {
     pub fn interpret(&mut self, chunk: Chunk) -> InterpretResult {
         if self.jit_threshold == 0 && self.jit_enabled {
             for c in &chunk.constants {
-                if let Value::CompiledFunction(f) = c {
-                    if f.get_jit_fn().is_none() && crate::jit::JitEngine::can_compile(f) {
-                        let _ = self.compile_function_jit(f);
-                    }
+                if let Value::CompiledFunction(f) = c
+                    && f.get_jit_fn().is_none()
+                    && crate::jit::JitEngine::can_compile(f)
+                {
+                    let _ = self.compile_function_jit(f);
                 }
             }
         }
@@ -548,10 +545,10 @@ impl VM {
 
     fn capture_upvalue(&mut self, slot: usize) -> Arc<RwLock<Upvalue>> {
         for uv in &self.open_upvalues {
-            if let UpvalueLocation::Open(s) = uv.read().unwrap().location {
-                if s == slot {
-                    return uv.clone();
-                }
+            if let UpvalueLocation::Open(s) = uv.read().unwrap().location
+                && s == slot
+            {
+                return uv.clone();
             }
         }
         let created = Arc::new(RwLock::new(Upvalue::new(slot)));
@@ -562,10 +559,10 @@ impl VM {
     fn close_upvalues(&mut self, last_slot: usize) {
         for upvalue in &self.open_upvalues {
             let mut uv = upvalue.write().unwrap();
-            if let UpvalueLocation::Open(slot) = uv.location {
-                if slot >= last_slot {
-                    uv.location = UpvalueLocation::Closed(self.stack[slot].clone());
-                }
+            if let UpvalueLocation::Open(slot) = uv.location
+                && slot >= last_slot
+            {
+                uv.location = UpvalueLocation::Closed(self.stack[slot].clone());
             }
         }
         self.open_upvalues
@@ -715,7 +712,9 @@ impl VM {
                     return false;
                 }
                 let guard = arr.read().unwrap();
-                guard.iter().any(|v| self.value_contains_gc(v, visited_arcs))
+                guard
+                    .iter()
+                    .any(|v| self.value_contains_gc(v, visited_arcs))
             }
             Value::Map(m) => {
                 let ptr = Arc::as_ptr(m) as usize;
@@ -723,7 +722,9 @@ impl VM {
                     return false;
                 }
                 let guard = m.read().unwrap();
-                guard.values().any(|v| self.value_contains_gc(v, visited_arcs))
+                guard
+                    .values()
+                    .any(|v| self.value_contains_gc(v, visited_arcs))
             }
             Value::BoundMethod { object, .. } => self.value_contains_gc(object, visited_arcs),
             Value::StructInstance { fields, .. } => {
@@ -732,11 +733,13 @@ impl VM {
                     return false;
                 }
                 let guard = fields.read().unwrap();
-                guard.values().any(|v| self.value_contains_gc(v, visited_arcs))
+                guard
+                    .values()
+                    .any(|v| self.value_contains_gc(v, visited_arcs))
             }
-            Value::EnumInstance { values, .. } => {
-                values.iter().any(|v| self.value_contains_gc(v, visited_arcs))
-            }
+            Value::EnumInstance { values, .. } => values
+                .iter()
+                .any(|v| self.value_contains_gc(v, visited_arcs)),
             _ => false,
         }
     }
@@ -881,11 +884,7 @@ impl VM {
                 out
             }
             Value::BoundMethod { object, method } => Value::BoundMethod {
-                object: Box::new(self.materialize_gc_value_inner(
-                    object,
-                    visited_gc,
-                    visited_arcs,
-                )),
+                object: Box::new(self.materialize_gc_value_inner(object, visited_gc, visited_arcs)),
                 method: method.clone(),
             },
             Value::StructInstance { name, fields } => {
@@ -1045,19 +1044,25 @@ impl VM {
                         | "stats"
                         | "close"
                 ))
-            || (map.contains_key("_vdom_signal_id")
-                && matches!(property, "get" | "set" | "update"))
-            || (map.contains_key("_vdom_computed_id")
-                && matches!(property, "get"))
+            || (map.contains_key("_vdom_signal_id") && matches!(property, "get" | "set" | "update"))
+            || (map.contains_key("_vdom_computed_id") && matches!(property, "get"))
             || (map.contains_key("_vdom_effect_id")
                 && matches!(property, "dispose" | "stop" | "run_count" | "runCount"))
             || (map.contains_key("_vdom_app_id")
                 && matches!(
                     property,
-                    "tree" | "html" | "patches" | "render" | "update" | "dispatch" | "render_count" | "renderCount" | "unmount" | "close"
+                    "tree"
+                        | "html"
+                        | "patches"
+                        | "render"
+                        | "update"
+                        | "dispatch"
+                        | "render_count"
+                        | "renderCount"
+                        | "unmount"
+                        | "close"
                 ))
-            || (map.contains_key("_ssr_template_id")
-                && matches!(property, "render"))
+            || (map.contains_key("_ssr_template_id") && matches!(property, "render"))
             || (map.contains_key("_is_set")
                 && matches!(
                     property,
@@ -1317,13 +1322,12 @@ impl VM {
                     };
                     if let Some(val) = self.stack.last().cloned() {
                         let mut found = false;
-                        if let Some(frame) = self.frames.last() {
-                            if let Some(mg) = &frame.closure.module_globals {
-                                if mg.read().unwrap().contains_key(&name) {
-                                    mg.write().unwrap().insert(name.clone(), val.clone());
-                                    found = true;
-                                }
-                            }
+                        if let Some(frame) = self.frames.last()
+                            && let Some(mg) = &frame.closure.module_globals
+                            && mg.read().unwrap().contains_key(&name)
+                        {
+                            mg.write().unwrap().insert(name.clone(), val.clone());
+                            found = true;
                         }
                         if self.globals.contains_key(&name) {
                             self.globals.insert(name.clone(), val);
@@ -1614,31 +1618,32 @@ impl VM {
                     frame.ip = target_ip;
                     frame.loop_count += 1;
                     let loop_count = frame.loop_count;
-                    if self.jit_enabled && loop_count >= self.jit_threshold {
-                        if let Some(res) = self.try_exec_osr(target_ip) {
-                            match res {
-                                Ok(val) => {
-                                    let frame = self.frames.pop().unwrap();
-                                    if let Some(prof) = &mut self.profiler {
-                                        let name = frame
-                                            .closure
-                                            .function
-                                            .name
-                                            .as_deref()
-                                            .unwrap_or("<anonymous>");
-                                        prof.exit_function(name);
-                                    }
-                                    self.close_upvalues(frame.slots_offset);
-                                    if self.frames.is_empty() {
-                                        return InterpretResult::Ok(val);
-                                    }
-                                    self.stack.truncate(frame.slots_offset);
-                                    self.stack.push(val);
-                                    continue;
+                    if self.jit_enabled
+                        && loop_count >= self.jit_threshold
+                        && let Some(res) = self.try_exec_osr(target_ip)
+                    {
+                        match res {
+                            Ok(val) => {
+                                let frame = self.frames.pop().unwrap();
+                                if let Some(prof) = &mut self.profiler {
+                                    let name = frame
+                                        .closure
+                                        .function
+                                        .name
+                                        .as_deref()
+                                        .unwrap_or("<anonymous>");
+                                    prof.exit_function(name);
                                 }
-                                Err(msg) => {
-                                    runtime_error!(self, msg);
+                                self.close_upvalues(frame.slots_offset);
+                                if self.frames.is_empty() {
+                                    return InterpretResult::Ok(val);
                                 }
+                                self.stack.truncate(frame.slots_offset);
+                                self.stack.push(val);
+                                continue;
+                            }
+                            Err(msg) => {
+                                runtime_error!(self, msg);
                             }
                         }
                     }
@@ -1999,13 +2004,12 @@ impl VM {
                         }
                         Value::Map(ref m) => {
                             let map = m.read().unwrap();
-                            if let Some(entry) = self.prop_get_ic.get(&callsite) {
-                                if let Some((k, v)) = map.get_index(entry.index) {
-                                    if k == &property {
-                                        self.stack.push(v.clone());
-                                        continue;
-                                    }
-                                }
+                            if let Some(entry) = self.prop_get_ic.get(&callsite)
+                                && let Some((k, v)) = map.get_index(entry.index)
+                                && k == &property
+                            {
+                                self.stack.push(v.clone());
+                                continue;
                             }
                             if let Some(idx) = map.get_index_of(&property) {
                                 let v = map.get_index(idx).unwrap().1.clone();
@@ -2037,7 +2041,9 @@ impl VM {
                                             | "ping"
                                             | "close"
                                             | "is_open"
-                                            | "isOpen" | "channel" | "events"
+                                            | "isOpen"
+                                            | "channel"
+                                            | "events"
                                     ))
                                 || (map.contains_key("_ws_server_id")
                                     && matches!(
@@ -2133,11 +2139,23 @@ impl VM {
                                 || (map.contains_key("_vdom_computed_id")
                                     && matches!(property.as_str(), "get"))
                                 || (map.contains_key("_vdom_effect_id")
-                                    && matches!(property.as_str(), "dispose" | "stop" | "run_count" | "runCount"))
+                                    && matches!(
+                                        property.as_str(),
+                                        "dispose" | "stop" | "run_count" | "runCount"
+                                    ))
                                 || (map.contains_key("_vdom_app_id")
                                     && matches!(
                                         property.as_str(),
-                                        "tree" | "html" | "patches" | "render" | "update" | "dispatch" | "render_count" | "renderCount" | "unmount" | "close"
+                                        "tree"
+                                            | "html"
+                                            | "patches"
+                                            | "render"
+                                            | "update"
+                                            | "dispatch"
+                                            | "render_count"
+                                            | "renderCount"
+                                            | "unmount"
+                                            | "close"
                                     ))
                                 || (map.contains_key("_ssr_template_id")
                                     && matches!(property.as_str(), "render"))
@@ -2211,13 +2229,12 @@ impl VM {
                             ref fields,
                         } => {
                             let fields_read = fields.read().unwrap();
-                            if let Some(entry) = self.prop_get_ic.get(&callsite) {
-                                if let Some((k, v)) = fields_read.get_index(entry.index) {
-                                    if k == &property {
-                                        self.stack.push(v.clone());
-                                        continue;
-                                    }
-                                }
+                            if let Some(entry) = self.prop_get_ic.get(&callsite)
+                                && let Some((k, v)) = fields_read.get_index(entry.index)
+                                && k == &property
+                            {
+                                self.stack.push(v.clone());
+                                continue;
                             }
                             if let Some(idx) = fields_read.get_index_of(&property) {
                                 let v = fields_read.get_index(idx).unwrap().1.clone();
@@ -2662,14 +2679,13 @@ impl VM {
                     match target {
                         Value::Map(ref m) => {
                             let mut map = m.write().unwrap();
-                            if let Some(entry) = self.prop_set_ic.get(&callsite) {
-                                if let Some((k, v_mut)) = map.get_index_mut(entry.index) {
-                                    if k == &property {
-                                        *v_mut = value.clone();
-                                        self.stack.push(value);
-                                        continue;
-                                    }
-                                }
+                            if let Some(entry) = self.prop_set_ic.get(&callsite)
+                                && let Some((k, v_mut)) = map.get_index_mut(entry.index)
+                                && k == &property
+                            {
+                                *v_mut = value.clone();
+                                self.stack.push(value);
+                                continue;
                             }
                             let idx = match map.get_index_of(&property) {
                                 Some(i) => {
@@ -2702,14 +2718,13 @@ impl VM {
                             ref fields,
                         } => {
                             let mut fields_write = fields.write().unwrap();
-                            if let Some(entry) = self.prop_set_ic.get(&callsite) {
-                                if let Some((k, v_mut)) = fields_write.get_index_mut(entry.index) {
-                                    if k == &property {
-                                        *v_mut = value.clone();
-                                        self.stack.push(value);
-                                        continue;
-                                    }
-                                }
+                            if let Some(entry) = self.prop_set_ic.get(&callsite)
+                                && let Some((k, v_mut)) = fields_write.get_index_mut(entry.index)
+                                && k == &property
+                            {
+                                *v_mut = value.clone();
+                                self.stack.push(value);
+                                continue;
                             }
                             if let Some(idx) = fields_write.get_index_of(&property) {
                                 *fields_write.get_index_mut(idx).unwrap().1 = value.clone();
@@ -3443,10 +3458,8 @@ impl VM {
                                     _ => {}
                                 }
                             }
-                            let args: Vec<Value> = args
-                                .iter()
-                                .map(|a| self.materialize_gc_value(a))
-                                .collect();
+                            let args: Vec<Value> =
+                                args.iter().map(|a| self.materialize_gc_value(a)).collect();
                             let mut evaluator = crate::eval::Evaluator::new();
                             evaluator.current_file = self.current_file.clone();
                             for (k, v) in &self.globals {
@@ -3474,10 +3487,8 @@ impl VM {
                                 matches!(uv.read().unwrap().location, UpvalueLocation::Open(_))
                             });
                             let callee = self.materialize_gc_value(&callee);
-                            let args: Vec<Value> = args
-                                .iter()
-                                .map(|a| self.materialize_gc_value(a))
-                                .collect();
+                            let args: Vec<Value> =
+                                args.iter().map(|a| self.materialize_gc_value(a)).collect();
                             let mut evaluator = crate::eval::Evaluator::new();
                             evaluator.current_file = self.current_file.clone();
                             for (k, v) in &self.globals {
@@ -3893,10 +3904,8 @@ impl VM {
                                     continue;
                                 }
                             }
-                            let args: Vec<Value> = args
-                                .iter()
-                                .map(|a| self.materialize_gc_value(a))
-                                .collect();
+                            let args: Vec<Value> =
+                                args.iter().map(|a| self.materialize_gc_value(a)).collect();
                             let mut evaluator = crate::eval::Evaluator::new();
                             evaluator.current_file = self.current_file.clone();
                             for (k, v) in &self.globals {
@@ -3936,10 +3945,8 @@ impl VM {
                                 matches!(uv.read().unwrap().location, UpvalueLocation::Open(_))
                             });
                             let callee = self.materialize_gc_value(&callee);
-                            let args: Vec<Value> = args
-                                .iter()
-                                .map(|a| self.materialize_gc_value(a))
-                                .collect();
+                            let args: Vec<Value> =
+                                args.iter().map(|a| self.materialize_gc_value(a)).collect();
                             let mut evaluator = crate::eval::Evaluator::new();
                             evaluator.current_file = self.current_file.clone();
                             for (k, v) in &self.globals {
@@ -4136,7 +4143,10 @@ impl VM {
                             self.stack.push(Value::Null);
                         }
                         other => {
-                            runtime_error!(self, format!("Expected channel on send, got {}", other.type_name()));
+                            runtime_error!(
+                                self,
+                                format!("Expected channel on send, got {}", other.type_name())
+                            );
                         }
                     }
                 }
@@ -4149,19 +4159,29 @@ impl VM {
                         Value::Channel(ch) => ch,
                         Value::Map(ref m) => {
                             let guard = m.read().unwrap();
-                            if let Some(Value::Channel(ch)) = guard.get("channel").or_else(|| guard.get("_event_channel")) {
+                            if let Some(Value::Channel(ch)) =
+                                guard.get("channel").or_else(|| guard.get("_event_channel"))
+                            {
                                 ch.clone()
-                            } else if let Some(Value::Int(id)) = guard.get("_ws_conn_id").or_else(|| guard.get("id")) {
+                            } else if let Some(Value::Int(id)) =
+                                guard.get("_ws_conn_id").or_else(|| guard.get("id"))
+                            {
                                 match crate::ws::ws_get_or_create_channel(*id as u64) {
                                     Ok(ch) => ch,
                                     Err(e) => runtime_error!(self, e.message),
                                 }
                             } else {
-                                runtime_error!(self, "Expected channel or WebSocket connection on receive");
+                                runtime_error!(
+                                    self,
+                                    "Expected channel or WebSocket connection on receive"
+                                );
                             }
                         }
                         other => {
-                            runtime_error!(self, format!("Expected channel on recv, got {}", other.type_name()));
+                            runtime_error!(
+                                self,
+                                format!("Expected channel on recv, got {}", other.type_name())
+                            );
                         }
                     };
                     match ch.recv(None, crate::ast::Span::new(1, 1)) {
@@ -4186,18 +4206,28 @@ impl VM {
                             Value::Channel(ch) => ch,
                             Value::Map(ref m) => {
                                 let guard = m.read().unwrap();
-                                if let Some(Value::Channel(ch)) = guard.get("channel").or_else(|| guard.get("_event_channel")) {
+                                if let Some(Value::Channel(ch)) =
+                                    guard.get("channel").or_else(|| guard.get("_event_channel"))
+                                {
                                     ch.clone()
-                                } else if let Some(Value::Int(id)) = guard.get("_ws_conn_id").or_else(|| guard.get("id")) {
+                                } else if let Some(Value::Int(id)) =
+                                    guard.get("_ws_conn_id").or_else(|| guard.get("id"))
+                                {
                                     match crate::ws::ws_get_or_create_channel(*id as u64) {
                                         Ok(ch) => ch,
                                         Err(e) => runtime_error!(self, e.message),
                                     }
                                 } else {
-                                    runtime_error!(self, "Expected channel or WebSocket connection in select");
+                                    runtime_error!(
+                                        self,
+                                        "Expected channel or WebSocket connection in select"
+                                    );
                                 }
                             }
-                            other => runtime_error!(self, format!("Expected channel in select, got {}", other.type_name())),
+                            other => runtime_error!(
+                                self,
+                                format!("Expected channel in select, got {}", other.type_name())
+                            ),
                         };
                         case_descriptors.push((tag, send_val, ch));
                     }
@@ -4208,12 +4238,18 @@ impl VM {
                         if tag == 0 {
                             ops.push(crate::channel::SelectOp::Recv { channel: ch });
                         } else {
-                            ops.push(crate::channel::SelectOp::Send { channel: ch, value: send_val });
+                            ops.push(crate::channel::SelectOp::Send {
+                                channel: ch,
+                                value: send_val,
+                            });
                         }
                     }
 
                     match crate::channel::select_run(&ops, has_default, span) {
-                        Ok(crate::channel::SelectOutcome::Success { case_idx, received_value }) => {
+                        Ok(crate::channel::SelectOutcome::Success {
+                            case_idx,
+                            received_value,
+                        }) => {
                             self.stack.push(received_value.unwrap_or(Value::Null));
                             self.stack.push(Value::Int(case_idx as i64));
                         }

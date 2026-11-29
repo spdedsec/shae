@@ -640,7 +640,7 @@ fn test_e2e_t1_ide_01_monaco_grammar_serving() {
     let ide = IdeServerFixture::start();
     let client = reqwest::blocking::Client::new();
     let resp = client
-        .get(&ide.url())
+        .get(ide.url())
         .send()
         .expect("Failed to fetch IDE root HTML");
 
@@ -957,7 +957,7 @@ fn test_e2e_t1_pkg_02_registry_metadata_schema() {
 
     let client = reqwest::blocking::Client::new();
     let resp = client
-        .get(&format!("{}/packages/shae-math.json", mock.url))
+        .get(format!("{}/packages/shae-math.json", mock.url))
         .send()
         .expect("Fetch package index");
 

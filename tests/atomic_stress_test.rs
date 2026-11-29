@@ -1,7 +1,7 @@
 use serde_json::json;
 use shae::{run, run_vm};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::thread;
 
 // =========================================================================

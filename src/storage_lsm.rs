@@ -46,11 +46,15 @@ pub struct BloomFilter {
 
 impl BloomFilter {
     pub fn new(expected_entries: usize, bits_per_key: usize) -> Self {
-        let entries = if expected_entries == 0 { 16 } else { expected_entries };
+        let entries = if expected_entries == 0 {
+            16
+        } else {
+            expected_entries
+        };
         let bit_count = entries * bits_per_key;
-        let byte_count = (bit_count + 7) / 8;
+        let byte_count = bit_count.div_ceil(8);
         let num_hashes = ((bits_per_key as f64) * 0.693).round() as usize;
-        let num_hashes = num_hashes.max(1).min(16);
+        let num_hashes = num_hashes.clamp(1, 16);
 
         BloomFilter {
             bit_count,
@@ -157,7 +161,10 @@ impl SSTableReader {
         let file_len = file.metadata()?.len();
 
         if file_len < SST_FOOTER_SIZE {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "SSTable too short"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "SSTable too short",
+            ));
         }
 
         // Read 32-byte Footer at EOF
@@ -166,7 +173,10 @@ impl SSTableReader {
         file.read_exact(&mut footer)?;
 
         if footer[0..4] != SST_MAGIC {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid SSTable magic"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid SSTable magic",
+            ));
         }
 
         let index_offset = u64::from_le_bytes(footer[4..12].try_into().unwrap());
@@ -186,7 +196,8 @@ impl SSTableReader {
 
         // Read min_key
         if pos + 4 <= index_len {
-            let min_len = u32::from_le_bytes(index_bytes[pos..pos + 4].try_into().unwrap()) as usize;
+            let min_len =
+                u32::from_le_bytes(index_bytes[pos..pos + 4].try_into().unwrap()) as usize;
             pos += 4;
             if pos + min_len <= index_len {
                 min_key = index_bytes[pos..pos + min_len].to_vec();
@@ -196,7 +207,8 @@ impl SSTableReader {
 
         // Read max_key
         if pos + 4 <= index_len {
-            let max_len = u32::from_le_bytes(index_bytes[pos..pos + 4].try_into().unwrap()) as usize;
+            let max_len =
+                u32::from_le_bytes(index_bytes[pos..pos + 4].try_into().unwrap()) as usize;
             pos += 4;
             if pos + max_len <= index_len {
                 max_key = index_bytes[pos..pos + max_len].to_vec();
@@ -320,6 +332,7 @@ impl SSTableReader {
     }
 
     /// Read all entries sequentially
+    #[allow(clippy::type_complexity)]
     pub fn scan_all(&self) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>, io::Error> {
         let mut entries = Vec::with_capacity(self.entry_count);
         let mut file = File::open(&self.path)?;
@@ -505,20 +518,20 @@ impl LsmEngine {
         if let Ok(entries) = fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() {
-                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                        if name.starts_with("sst_") && name.ends_with(".db") {
-                            let parts: Vec<&str> = name[4..name.len() - 3].split('_').collect();
-                            if parts.len() == 2 {
-                                let level = parts[0].parse::<usize>().unwrap_or(0);
-                                let id = u64::from_str_radix(parts[1], 16).unwrap_or(0);
-                                if id > max_id {
-                                    max_id = id;
-                                }
-                                if let Ok(reader) = SSTableReader::open(&path, level, id) {
-                                    sstables.push(Arc::new(reader));
-                                }
-                            }
+                if path.is_file()
+                    && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    && name.starts_with("sst_")
+                    && name.ends_with(".db")
+                {
+                    let parts: Vec<&str> = name[4..name.len() - 3].split('_').collect();
+                    if parts.len() == 2 {
+                        let level = parts[0].parse::<usize>().unwrap_or(0);
+                        let id = u64::from_str_radix(parts[1], 16).unwrap_or(0);
+                        if id > max_id {
+                            max_id = id;
+                        }
+                        if let Ok(reader) = SSTableReader::open(&path, level, id) {
+                            sstables.push(Arc::new(reader));
                         }
                     }
                 }
@@ -547,7 +560,8 @@ impl LsmEngine {
 
     pub fn put(&mut self, key: &[u8], val: &[u8]) -> Result<(), io::Error> {
         let entry_size = key.len() + val.len() + 16;
-        self.active_memtable.insert(key.to_vec(), Some(val.to_vec()));
+        self.active_memtable
+            .insert(key.to_vec(), Some(val.to_vec()));
         self.active_bytes += entry_size;
 
         if self.active_bytes >= self.options.memtable_limit {
@@ -613,6 +627,7 @@ impl LsmEngine {
     }
 
     /// Scan range: yields non-deleted entries in sorted key order
+    #[allow(clippy::type_complexity)]
     pub fn scan(
         &self,
         start_key: Option<&[u8]>,
@@ -642,15 +657,15 @@ impl LsmEngine {
         let mut results = Vec::new();
 
         for (k, v) in merged {
-            if let Some(start) = start_key {
-                if k.as_slice() < start {
-                    continue;
-                }
+            if let Some(start) = start_key
+                && k.as_slice() < start
+            {
+                continue;
             }
-            if let Some(end) = end_key {
-                if k.as_slice() > end {
-                    break;
-                }
+            if let Some(end) = end_key
+                && k.as_slice() > end
+            {
+                break;
             }
 
             if let Some(val) = v {
@@ -684,10 +699,8 @@ impl LsmEngine {
         }
 
         // Purge tombstones during compaction
-        let compacted_entries: Vec<(Vec<u8>, Option<Vec<u8>>)> = merged
-            .into_iter()
-            .filter(|(_, v)| v.is_some())
-            .collect();
+        let compacted_entries: Vec<(Vec<u8>, Option<Vec<u8>>)> =
+            merged.into_iter().filter(|(_, v)| v.is_some()).collect();
 
         let id = self.next_sst_id;
         self.next_sst_id += 1;
@@ -774,24 +787,27 @@ fn lsm_open(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, 
 
     let dir_str = match &args[0] {
         Value::String(s) => s.clone(),
-        _ => return Err(RuntimeError::new("db.open: expected directory string".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("db.open: expected directory string".to_string()).at(span),
+            );
+        }
     };
 
     let mut options = LsmOptions::default();
-    if args.len() > 1 {
-        if let Value::Map(m) = &args[1] {
-            let map = m.read().unwrap();
-            if let Some(Value::Int(n)) = map.get("memtable_limit") {
-                if *n > 0 {
-                    options.memtable_limit = *n as usize;
-                }
-            }
+    if args.len() > 1
+        && let Value::Map(m) = &args[1]
+    {
+        let map = m.read().unwrap();
+        if let Some(Value::Int(n)) = map.get("memtable_limit")
+            && *n > 0
+        {
+            options.memtable_limit = *n as usize;
         }
     }
 
-    let engine = LsmEngine::open(&dir_str, options).map_err(|e| {
-        RuntimeError::new(format!("db.open failed: {}", e)).at(span)
-    })?;
+    let engine = LsmEngine::open(&dir_str, options)
+        .map_err(|e| RuntimeError::new(format!("db.open failed: {}", e)).at(span))?;
 
     let id = NEXT_LSM_ID.fetch_add(1, Ordering::SeqCst);
     get_lsm_registry()
@@ -820,14 +836,14 @@ fn lsm_put(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, R
     };
 
     let registry = get_lsm_registry().read().unwrap();
-    let lsm_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("db.put: invalid db id {}", id)).at(span)
-    })?;
+    let lsm_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("db.put: invalid db id {}", id)).at(span))?;
 
     let mut engine = lsm_arc.lock().unwrap();
-    engine.put(&key_bytes, &val_bytes).map_err(|e| {
-        RuntimeError::new(format!("db.put failed: {}", e)).at(span)
-    })?;
+    engine
+        .put(&key_bytes, &val_bytes)
+        .map_err(|e| RuntimeError::new(format!("db.put failed: {}", e)).at(span))?;
 
     Ok(Value::Bool(true))
 }
@@ -845,9 +861,9 @@ fn lsm_get(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, R
     };
 
     let registry = get_lsm_registry().read().unwrap();
-    let lsm_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("db.get: invalid db id {}", id)).at(span)
-    })?;
+    let lsm_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("db.get: invalid db id {}", id)).at(span))?;
 
     let engine = lsm_arc.lock().unwrap();
     match engine.get(&key_bytes) {
@@ -870,14 +886,14 @@ fn lsm_delete(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value
     };
 
     let registry = get_lsm_registry().read().unwrap();
-    let lsm_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("db.delete: invalid db id {}", id)).at(span)
-    })?;
+    let lsm_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("db.delete: invalid db id {}", id)).at(span))?;
 
     let mut engine = lsm_arc.lock().unwrap();
-    engine.delete(&key_bytes).map_err(|e| {
-        RuntimeError::new(format!("db.delete failed: {}", e)).at(span)
-    })?;
+    engine
+        .delete(&key_bytes)
+        .map_err(|e| RuntimeError::new(format!("db.delete failed: {}", e)).at(span))?;
 
     Ok(Value::Bool(true))
 }
@@ -895,21 +911,24 @@ fn lsm_has(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, R
     };
 
     let registry = get_lsm_registry().read().unwrap();
-    let lsm_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("db.has: invalid db id {}", id)).at(span)
-    })?;
+    let lsm_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("db.has: invalid db id {}", id)).at(span))?;
 
     let engine = lsm_arc.lock().unwrap();
-    let exists = engine.has(&key_bytes).map_err(|e| {
-        RuntimeError::new(format!("db.has failed: {}", e)).at(span)
-    })?;
+    let exists = engine
+        .has(&key_bytes)
+        .map_err(|e| RuntimeError::new(format!("db.has failed: {}", e)).at(span))?;
 
     Ok(Value::Bool(exists))
 }
 
 fn lsm_scan(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
     if args.len() < 3 {
-        return Err(RuntimeError::new("db.scan requires db_id, start_key, and end_key".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "db.scan requires db_id, start_key, and end_key".to_string(),
+        )
+        .at(span));
     }
 
     let id = match &args[0] {
@@ -920,13 +939,22 @@ fn lsm_scan(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, 
     let start_key = match &args[1] {
         Value::String(s) => Some(s.as_bytes()),
         Value::Null => None,
-        _ => return Err(RuntimeError::new("db.scan: expected string or null start_key".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "db.scan: expected string or null start_key".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let end_key = match &args[2] {
         Value::String(s) => Some(s.as_bytes()),
         Value::Null => None,
-        _ => return Err(RuntimeError::new("db.scan: expected string or null end_key".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("db.scan: expected string or null end_key".to_string()).at(span),
+            );
+        }
     };
 
     let limit = if args.len() > 3 {
@@ -939,14 +967,14 @@ fn lsm_scan(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, 
     };
 
     let registry = get_lsm_registry().read().unwrap();
-    let lsm_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("db.scan: invalid db id {}", id)).at(span)
-    })?;
+    let lsm_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("db.scan: invalid db id {}", id)).at(span))?;
 
     let engine = lsm_arc.lock().unwrap();
-    let items = engine.scan(start_key, end_key, limit).map_err(|e| {
-        RuntimeError::new(format!("db.scan failed: {}", e)).at(span)
-    })?;
+    let items = engine
+        .scan(start_key, end_key, limit)
+        .map_err(|e| RuntimeError::new(format!("db.scan failed: {}", e)).at(span))?;
 
     let mut out_arr = Vec::with_capacity(items.len());
     for (k, v) in items {
@@ -968,14 +996,14 @@ fn lsm_flush(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
     };
 
     let registry = get_lsm_registry().read().unwrap();
-    let lsm_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("db.flush: invalid db id {}", id)).at(span)
-    })?;
+    let lsm_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("db.flush: invalid db id {}", id)).at(span))?;
 
     let mut engine = lsm_arc.lock().unwrap();
-    let flushed = engine.flush_memtable().map_err(|e| {
-        RuntimeError::new(format!("db.flush failed: {}", e)).at(span)
-    })?;
+    let flushed = engine
+        .flush_memtable()
+        .map_err(|e| RuntimeError::new(format!("db.flush failed: {}", e)).at(span))?;
 
     Ok(Value::Bool(flushed))
 }
@@ -984,18 +1012,20 @@ fn lsm_compact(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Valu
     expect_args("db.compact", 1, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("db.compact: expected db id (int)".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new("db.compact: expected db id (int)".to_string()).at(span));
+        }
     };
 
     let registry = get_lsm_registry().read().unwrap();
-    let lsm_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("db.compact: invalid db id {}", id)).at(span)
-    })?;
+    let lsm_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("db.compact: invalid db id {}", id)).at(span))?;
 
     let mut engine = lsm_arc.lock().unwrap();
-    let compacted_count = engine.compact().map_err(|e| {
-        RuntimeError::new(format!("db.compact failed: {}", e)).at(span)
-    })?;
+    let compacted_count = engine
+        .compact()
+        .map_err(|e| RuntimeError::new(format!("db.compact failed: {}", e)).at(span))?;
 
     Ok(Value::Int(compacted_count as i64))
 }
@@ -1008,9 +1038,9 @@ fn lsm_stats(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
     };
 
     let registry = get_lsm_registry().read().unwrap();
-    let lsm_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("db.stats: invalid db id {}", id)).at(span)
-    })?;
+    let lsm_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("db.stats: invalid db id {}", id)).at(span))?;
 
     let engine = lsm_arc.lock().unwrap();
     let (mem_keys, sst_count, sst_entries) = engine.stats();
@@ -1051,7 +1081,12 @@ mod tests {
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(prefix: &str) -> Self {
-            let p = std::env::temp_dir().join(format!("{}_{}_{}", prefix, std::process::id(), fastrand::u64(..)));
+            let p = std::env::temp_dir().join(format!(
+                "{}_{}_{}",
+                prefix,
+                std::process::id(),
+                fastrand::u64(..)
+            ));
             let _ = std::fs::create_dir_all(&p);
             TempDir(p)
         }
@@ -1086,8 +1121,9 @@ mod tests {
     #[test]
     fn test_lsm_memtable_flush_and_sstable_recovery() {
         let dir = TempDir::new("shae_lsm_test");
-        let mut opts = LsmOptions::default();
-        opts.memtable_limit = 200; // Force flushes
+        let opts = LsmOptions {
+            memtable_limit: 200, // Force flushes
+        };
 
         {
             let mut lsm = LsmEngine::open(dir.path(), opts.clone()).unwrap();
@@ -1099,7 +1135,7 @@ mod tests {
 
             // Flush remaining memtable
             lsm.flush_memtable().unwrap();
-            assert!(lsm.sstables.len() >= 1, "Must have created SSTables");
+            assert!(!lsm.sstables.is_empty(), "Must have created SSTables");
 
             // Verify get on SSTables
             let v5 = lsm.get(b"item:0005").unwrap().expect("item 5 must exist");
@@ -1116,7 +1152,7 @@ mod tests {
         // Reopen from disk
         {
             let lsm = LsmEngine::open(dir.path(), opts).unwrap();
-            assert!(lsm.sstables.len() >= 1);
+            assert!(!lsm.sstables.is_empty());
             let v10 = lsm.get(b"item:0010").unwrap().expect("item 10 must exist");
             assert_eq!(v10, b"value:000100");
 
@@ -1128,8 +1164,9 @@ mod tests {
     #[test]
     fn test_lsm_range_scan_and_compaction() {
         let dir = TempDir::new("shae_lsm_compact_test");
-        let mut opts = LsmOptions::default();
-        opts.memtable_limit = 100;
+        let opts = LsmOptions {
+            memtable_limit: 100,
+        };
 
         let mut lsm = LsmEngine::open(dir.path(), opts).unwrap();
         lsm.put(b"a", b"1").unwrap();

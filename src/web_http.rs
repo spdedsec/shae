@@ -8,12 +8,12 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
-use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey, AES_128_GCM};
+use ring::aead::{self, AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::hkdf::{self, HKDF_SHA256};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
@@ -24,6 +24,12 @@ use crate::env::Environment;
 use crate::eval::{Evaluator, RuntimeError};
 use crate::stdlib::make_map;
 use crate::value::Value;
+
+pub type HeaderMap = IndexMap<String, Vec<String>>;
+pub type RawRequestTuple = (String, String, HeaderMap, Vec<u8>);
+pub type H3ResponseTuple = (u16, HeaderMap, Vec<u8>, u64);
+type ChunkedBodyResult = (Vec<u8>, HeaderMap);
+type ParsedRequestOpts = (String, String, HeaderMap, Vec<u8>, bool, bool);
 
 // ============================================================================
 // Common Utilities, Worker Env Context, Routing, and Shae Value Conversions
@@ -323,7 +329,9 @@ fn shae_value_to_wire_response(val: &Value) -> WireResponse {
             let guard = m.read().unwrap();
             let status = match guard.get("status") {
                 Some(Value::Int(s)) => (*s).clamp(100, 599) as u16,
-                Some(Value::Float(f)) | Some(Value::Number(f)) => (*f as i64).clamp(100, 599) as u16,
+                Some(Value::Float(f)) | Some(Value::Number(f)) => {
+                    (*f as i64).clamp(100, 599) as u16
+                }
                 _ => 200,
             };
             let mut headers = guard
@@ -453,6 +461,7 @@ fn parse_query_params_local(query: &str) -> IndexMap<String, Value> {
     map
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wire_request_to_shae_value(
     method: &str,
     path_and_query: &str,
@@ -482,11 +491,17 @@ fn wire_request_to_shae_value(
     let mut map = IndexMap::new();
     map.insert("method".to_string(), Value::String(method.to_string()));
     map.insert("path".to_string(), Value::String(path.to_string()));
-    map.insert("target".to_string(), Value::String(path_and_query.to_string()));
+    map.insert(
+        "target".to_string(),
+        Value::String(path_and_query.to_string()),
+    );
     map.insert("query".to_string(), Value::String(query.to_string()));
     map.insert("query_params".to_string(), query_params_val.clone());
     map.insert("queryParams".to_string(), query_params_val);
-    map.insert("params".to_string(), Value::Map(Arc::new(RwLock::new(params))));
+    map.insert(
+        "params".to_string(),
+        Value::Map(Arc::new(RwLock::new(params))),
+    );
     map.insert("headers".to_string(), headers_to_shae_map(headers));
     map.insert("trailers".to_string(), headers_to_shae_map(trailers));
     map.insert(
@@ -548,18 +563,17 @@ impl RouterState {
     fn resolve(&self, method: &str, path: &str) -> Option<(Value, IndexMap<String, Value>)> {
         let method_upper = method.to_ascii_uppercase();
         for r in &self.routes {
-            if r.method == "*" || r.method == method_upper {
-                if let Some(params) = crate::builtins::match_route_pattern(&r.pattern, path) {
-                    return Some((r.handler.clone(), params));
-                }
+            if (r.method == "*" || r.method == method_upper)
+                && let Some(params) = crate::builtins::match_route_pattern(&r.pattern, path)
+            {
+                return Some((r.handler.clone(), params));
             }
         }
-        self.fallback
-            .as_ref()
-            .map(|h| (h.clone(), IndexMap::new()))
+        self.fallback.as_ref().map(|h| (h.clone(), IndexMap::new()))
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dispatch_shae_handler(
     router: &RouterState,
     ctx: &WorkerEnvContext,
@@ -571,10 +585,7 @@ fn dispatch_shae_handler(
     version: &str,
     stream_id: u64,
 ) -> WireResponse {
-    let path_only = path_and_query
-        .split('?')
-        .next()
-        .unwrap_or(path_and_query);
+    let path_only = path_and_query.split('?').next().unwrap_or(path_and_query);
     let Some((handler, params)) = router.resolve(method, path_only) else {
         return WireResponse {
             status: 404,
@@ -652,9 +663,7 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnyCertVerifier {
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0
-            .signature_verification_algorithms
-            .supported_schemes()
+        self.0.signature_verification_algorithms.supported_schemes()
     }
 }
 
@@ -1091,7 +1100,11 @@ fn validate_outbound_header(name: &str, value: &str) -> Result<(), H1Error> {
             name
         )));
     }
-    if value.as_bytes().iter().any(|&b| b == b'\r' || b == b'\n' || b == 0) {
+    if value
+        .as_bytes()
+        .iter()
+        .any(|&b| b == b'\r' || b == b'\n' || b == 0)
+    {
         return Err(H1Error::BadRequest(format!(
             "CRLF/NUL injection rejected in outbound header '{}'",
             name
@@ -1121,11 +1134,11 @@ fn parse_headers_lines(
                 H1Error::BadRequest("Leading obs-fold without prior header".to_string())
             })?;
             let folded = validate_header_value(line)?;
-            if let Some(vals) = headers.get_mut(key) {
-                if let Some(last) = vals.last_mut() {
-                    last.push(' ');
-                    last.push_str(&folded);
-                }
+            if let Some(vals) = headers.get_mut(key)
+                && let Some(last) = vals.last_mut()
+            {
+                last.push(' ');
+                last.push_str(&folded);
             }
             continue;
         }
@@ -1206,9 +1219,8 @@ fn determine_body_framing(
                 }
             }
         }
-        let len = parsed_len.ok_or_else(|| {
-            H1Error::BadRequest("Empty Content-Length header".to_string())
-        })?;
+        let len = parsed_len
+            .ok_or_else(|| H1Error::BadRequest("Empty Content-Length header".to_string()))?;
         if len > max_body_bytes {
             return Err(H1Error::PayloadTooLarge);
         }
@@ -1225,7 +1237,7 @@ fn determine_body_framing(
 fn read_chunked_body<S: Read + Write>(
     stream: &mut BufStream<S>,
     limits: H1Limits,
-) -> Result<(Vec<u8>, IndexMap<String, Vec<String>>), H1Error> {
+) -> Result<ChunkedBodyResult, H1Error> {
     let mut body = Vec::new();
     loop {
         let line_bytes = stream.read_line_crlf(4096)?;
@@ -1235,15 +1247,15 @@ fn read_chunked_body<S: Read + Write>(
             .split(';')
             .next()
             .unwrap_or("")
-            .trim_end_matches(|c| c == ' ' || c == '\t');
+            .trim_end_matches([' ', '\t']);
         if hex_part.is_empty() || !hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(H1Error::BadRequest(format!(
                 "Invalid chunk size '{}'",
                 hex_part
             )));
         }
-        let chunk_len = usize::from_str_radix(hex_part, 16)
-            .map_err(|_| H1Error::PayloadTooLarge)?;
+        let chunk_len =
+            usize::from_str_radix(hex_part, 16).map_err(|_| H1Error::PayloadTooLarge)?;
         if chunk_len == 0 {
             let mut trailers_raw: Vec<Vec<u8>> = Vec::new();
             let mut total_trailer_bytes = 0usize;
@@ -1375,11 +1387,7 @@ pub fn parse_h1_request<S: Read + Write>(
     let method = String::from_utf8_lossy(method_bytes).into_owned();
 
     let target_bytes = parts[1];
-    if target_bytes.is_empty()
-        || target_bytes
-            .iter()
-            .any(|&b| b <= 0x20 || b == 0x7f)
-    {
+    if target_bytes.is_empty() || target_bytes.iter().any(|&b| b <= 0x20 || b == 0x7f) {
         return Err(H1Error::BadRequest("Invalid request-target".to_string()));
     }
     let target = String::from_utf8_lossy(target_bytes).into_owned();
@@ -1407,16 +1415,15 @@ pub fn parse_h1_request<S: Read + Write>(
 
     let framing = determine_body_framing(&headers, true, limits.max_body_bytes)?;
 
-    if send_100_continue && version == "HTTP/1.1" {
-        if let Some(exp) = headers.get("expect") {
-            if exp.iter().any(|v| v.eq_ignore_ascii_case("100-continue"))
-                && !stream.has_buffered_data()
-                && framing != BodyFraming::None
-            {
-                stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
-                stream.flush()?;
-            }
-        }
+    if send_100_continue
+        && version == "HTTP/1.1"
+        && let Some(exp) = headers.get("expect")
+        && exp.iter().any(|v| v.eq_ignore_ascii_case("100-continue"))
+        && !stream.has_buffered_data()
+        && framing != BodyFraming::None
+    {
+        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+        stream.flush()?;
     }
 
     let (body, trailers) = match framing {
@@ -1473,7 +1480,9 @@ pub fn parse_h1_response<S: Read + Write>(
         }
         let version = String::from_utf8_lossy(version_b).into_owned();
         if code_b.len() != 3 || !code_b.iter().all(|b| b.is_ascii_digit()) {
-            return Err(H1Error::BadRequest("Invalid 3-digit status code".to_string()));
+            return Err(H1Error::BadRequest(
+                "Invalid 3-digit status code".to_string(),
+            ));
         }
         let status: u16 = std::str::from_utf8(code_b)
             .unwrap()
@@ -1512,7 +1521,10 @@ pub fn parse_h1_response<S: Read + Write>(
                 BodyFraming::Chunked => read_chunked_body(stream, limits)?,
                 BodyFraming::UntilEof => {
                     keep_alive = false;
-                    (stream.read_until_eof(limits.max_body_bytes)?, IndexMap::new())
+                    (
+                        stream.read_until_eof(limits.max_body_bytes)?,
+                        IndexMap::new(),
+                    )
                 }
             }
         };
@@ -1606,13 +1618,11 @@ pub fn serialize_h1_request(
         out.extend_from_slice(format!("host: {}\r\n", host).as_bytes());
     }
     if !has_conn {
-        out.extend_from_slice(
-            if keep_alive {
-                b"connection: keep-alive\r\n".as_slice()
-            } else {
-                b"connection: close\r\n".as_slice()
-            },
-        );
+        out.extend_from_slice(if keep_alive {
+            b"connection: keep-alive\r\n".as_slice()
+        } else {
+            b"connection: close\r\n".as_slice()
+        });
     }
     if !has_te && !has_cl && (!body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH")) {
         out.extend_from_slice(format!("content-length: {}\r\n", body.len()).as_bytes());
@@ -1629,10 +1639,16 @@ pub fn serialize_h1_response(
 ) -> Result<Vec<u8>, H1Error> {
     let mut out = Vec::with_capacity(256 + resp.body.len());
     out.extend_from_slice(
-        format!("HTTP/1.1 {} {}\r\n", resp.status, reason_phrase(resp.status)).as_bytes(),
+        format!(
+            "HTTP/1.1 {} {}\r\n",
+            resp.status,
+            reason_phrase(resp.status)
+        )
+        .as_bytes(),
     );
 
-    let bodyless_status = (100..200).contains(&resp.status) || resp.status == 204 || resp.status == 304;
+    let bodyless_status =
+        (100..200).contains(&resp.status) || resp.status == 204 || resp.status == 304;
     let is_head = req_method.eq_ignore_ascii_case("HEAD");
     let explicit_chunked = resp.headers.iter().any(|(k, vals)| {
         k.eq_ignore_ascii_case("transfer-encoding")
@@ -1640,7 +1656,8 @@ pub fn serialize_h1_response(
                 .iter()
                 .any(|v| v.to_ascii_lowercase().contains("chunked"))
     });
-    let use_chunked = !bodyless_status && !is_head && (!resp.trailers.is_empty() || explicit_chunked);
+    let use_chunked =
+        !bodyless_status && !is_head && (!resp.trailers.is_empty() || explicit_chunked);
 
     let mut has_cl = false;
     let mut has_conn = false;
@@ -1667,13 +1684,11 @@ pub fn serialize_h1_response(
     }
 
     if !has_conn {
-        out.extend_from_slice(
-            if keep_alive {
-                b"connection: keep-alive\r\n".as_slice()
-            } else {
-                b"connection: close\r\n".as_slice()
-            },
-        );
+        out.extend_from_slice(if keep_alive {
+            b"connection: keep-alive\r\n".as_slice()
+        } else {
+            b"connection: close\r\n".as_slice()
+        });
     }
 
     if !bodyless_status {
@@ -1802,45 +1817,48 @@ impl HttpServerHandle {
                         stats.active_connections.fetch_add(1, Ordering::Relaxed);
                         stats.total_connections.fetch_add(1, Ordering::Relaxed);
                         let r_clone = router.clone();
-                        let ctx_clone = worker_ctx
-                            .read()
-                            .unwrap()
-                            .clone()
-                            .unwrap_or(WorkerEnvContext {
-                                env_root: None,
-                                current_file: None,
-                                embedded_archive: None,
-                                embedded_bytecode: None,
-                            });
+                        let ctx_clone =
+                            worker_ctx
+                                .read()
+                                .unwrap()
+                                .clone()
+                                .unwrap_or(WorkerEnvContext {
+                                    env_root: None,
+                                    current_file: None,
+                                    embedded_archive: None,
+                                    embedded_bytecode: None,
+                                });
                         let run_clone = running.clone();
                         let stats_clone = stats.clone();
                         let tls_clone = tls_cfg.clone();
 
-                        let _ = thread::Builder::new().name("shae-http-conn".to_string()).spawn(move || {
-                            let _guard = ConnGuard(stats_clone.clone());
-                            match proto {
-                                ServerProtocol::Http1 => {
-                                    serve_h1_connection(
-                                        stream,
-                                        tls_clone,
-                                        &r_clone,
-                                        &ctx_clone,
-                                        &run_clone,
-                                        &stats_clone,
-                                    );
+                        let _ = thread::Builder::new()
+                            .name("shae-http-conn".to_string())
+                            .spawn(move || {
+                                let _guard = ConnGuard(stats_clone.clone());
+                                match proto {
+                                    ServerProtocol::Http1 => {
+                                        serve_h1_connection(
+                                            stream,
+                                            tls_clone,
+                                            &r_clone,
+                                            &ctx_clone,
+                                            &run_clone,
+                                            &stats_clone,
+                                        );
+                                    }
+                                    ServerProtocol::Http2 => {
+                                        serve_h2_connection(
+                                            stream,
+                                            tls_clone,
+                                            &r_clone,
+                                            &ctx_clone,
+                                            &run_clone,
+                                            &stats_clone,
+                                        );
+                                    }
                                 }
-                                ServerProtocol::Http2 => {
-                                    serve_h2_connection(
-                                        stream,
-                                        tls_clone,
-                                        &r_clone,
-                                        &ctx_clone,
-                                        &run_clone,
-                                        &stats_clone,
-                                    );
-                                }
-                            }
-                        });
+                            });
                     }
                     Err(_) => {
                         if !running.load(Ordering::SeqCst) {
@@ -1871,7 +1889,11 @@ impl HttpServerHandle {
     }
 
     pub fn port(&self) -> u16 {
-        self.bind_addr.lock().unwrap().map(|a| a.port()).unwrap_or(0)
+        self.bind_addr
+            .lock()
+            .unwrap()
+            .map(|a| a.port())
+            .unwrap_or(0)
     }
 
     pub fn local_addr_str(&self) -> String {
@@ -1891,7 +1913,7 @@ impl Drop for HttpServerHandle {
 
 enum ServerIo {
     Plain(TcpStream),
-    Tls(rustls::StreamOwned<rustls::ServerConnection, TcpStream>),
+    Tls(Box<rustls::StreamOwned<rustls::ServerConnection, TcpStream>>),
 }
 
 impl Read for ServerIo {
@@ -1937,7 +1959,7 @@ fn serve_h1_connection(
                 if conn.complete_io(&mut stream).is_err() {
                     return;
                 }
-                ServerIo::Tls(rustls::StreamOwned::new(conn, stream))
+                ServerIo::Tls(Box::new(rustls::StreamOwned::new(conn, stream)))
             }
             Err(_) => return,
         }
@@ -1970,7 +1992,8 @@ fn serve_h1_connection(
                     &req.version,
                     0,
                 );
-                let keep_alive = req.keep_alive && running.load(Ordering::Acquire) && req_count < 1000;
+                let keep_alive =
+                    req.keep_alive && running.load(Ordering::Acquire) && req_count < 1000;
                 if let Ok(wire) = serialize_h1_response(&resp, &req.method, keep_alive) {
                     if buf.write_all(&wire).is_err() || buf.flush().is_err() {
                         break;
@@ -2014,7 +2037,7 @@ fn serve_h1_connection(
 
 enum PoolStream {
     Plain(TcpStream),
-    Tls(rustls::StreamOwned<rustls::ClientConnection, TcpStream>),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
 }
 
 impl PoolStream {
@@ -2145,7 +2168,7 @@ impl HttpClientPool {
                 .map_err(|_| format!("Invalid SNI host '{}'", key.host))?;
             let conn = rustls::ClientConnection::new(cfg, sni)
                 .map_err(|e| format!("TLS ClientConnection error: {}", e))?;
-            PoolStream::Tls(rustls::StreamOwned::new(conn, tcp))
+            PoolStream::Tls(Box::new(rustls::StreamOwned::new(conn, tcp)))
         } else {
             PoolStream::Plain(tcp)
         };
@@ -2153,7 +2176,11 @@ impl HttpClientPool {
         Ok(BufStream::new(ps))
     }
 
-    fn checkout(&self, key: &PoolKey, insecure: bool) -> Result<(BufStream<PoolStream>, bool), String> {
+    fn checkout(
+        &self,
+        key: &PoolKey,
+        insecure: bool,
+    ) -> Result<(BufStream<PoolStream>, bool), String> {
         loop {
             let candidate = {
                 let mut guard = self.idle.lock().unwrap();
@@ -2257,7 +2284,7 @@ impl HttpClientPool {
     pub fn pipeline(
         &self,
         base_url: &str,
-        reqs: &[(String, String, IndexMap<String, Vec<String>>, Vec<u8>)],
+        reqs: &[RawRequestTuple],
         insecure: bool,
     ) -> Result<Vec<H1Response>, String> {
         if reqs.is_empty() {
@@ -2326,11 +2353,23 @@ impl HttpClientPool {
     pub fn stats_map(&self) -> Value {
         let idle_count: usize = self.idle.lock().unwrap().values().map(|q| q.len()).sum();
         let mut map = IndexMap::new();
-        map.insert("active".to_string(), Value::Int(self.active.load(Ordering::Relaxed) as i64));
+        map.insert(
+            "active".to_string(),
+            Value::Int(self.active.load(Ordering::Relaxed) as i64),
+        );
         map.insert("idle".to_string(), Value::Int(idle_count as i64));
-        map.insert("hits".to_string(), Value::Int(self.hits.load(Ordering::Relaxed) as i64));
-        map.insert("misses".to_string(), Value::Int(self.misses.load(Ordering::Relaxed) as i64));
-        map.insert("retries".to_string(), Value::Int(self.retries.load(Ordering::Relaxed) as i64));
+        map.insert(
+            "hits".to_string(),
+            Value::Int(self.hits.load(Ordering::Relaxed) as i64),
+        );
+        map.insert(
+            "misses".to_string(),
+            Value::Int(self.misses.load(Ordering::Relaxed) as i64),
+        );
+        map.insert(
+            "retries".to_string(),
+            Value::Int(self.retries.load(Ordering::Relaxed) as i64),
+        );
         map.insert(
             "stale_evictions".to_string(),
             Value::Int(self.stale_evictions.load(Ordering::Relaxed) as i64),
@@ -2649,11 +2688,7 @@ pub fn hpack_encode_int(out: &mut Vec<u8>, prefix_bits: u8, prefix_byte: u8, mut
     out.push(val as u8);
 }
 
-pub fn hpack_decode_int(
-    buf: &[u8],
-    pos: &mut usize,
-    prefix_bits: u8,
-) -> Result<u64, H2Error> {
+pub fn hpack_decode_int(buf: &[u8], pos: &mut usize, prefix_bits: u8) -> Result<u64, H2Error> {
     if *pos >= buf.len() {
         return Err(H2Error::conn(
             H2ErrorCode::CompressionError,
@@ -2683,12 +2718,12 @@ pub fn hpack_decode_int(
                 "HPACK integer overflow",
             ));
         }
-        let add_part = ((b & 0x7f) as u64)
-            .checked_shl(m)
-            .ok_or_else(|| H2Error::conn(H2ErrorCode::CompressionError, "HPACK int shift overflow"))?;
-        val = val
-            .checked_add(add_part)
-            .ok_or_else(|| H2Error::conn(H2ErrorCode::CompressionError, "HPACK int add overflow"))?;
+        let add_part = ((b & 0x7f) as u64).checked_shl(m).ok_or_else(|| {
+            H2Error::conn(H2ErrorCode::CompressionError, "HPACK int shift overflow")
+        })?;
+        val = val.checked_add(add_part).ok_or_else(|| {
+            H2Error::conn(H2ErrorCode::CompressionError, "HPACK int add overflow")
+        })?;
         m += 7;
         if (b & 0x80) == 0 {
             break;
@@ -2719,7 +2754,7 @@ fn hpack_decode_str(buf: &[u8], pos: &mut usize) -> Result<String, H2Error> {
     }
     let is_huff = (buf[*pos] & 0x80) != 0;
     let len = hpack_decode_int(buf, pos, 7)? as usize;
-    if pos.checked_add(len).map_or(true, |end| end > buf.len()) {
+    if pos.checked_add(len).is_none_or(|end| end > buf.len()) {
         return Err(H2Error::conn(
             H2ErrorCode::CompressionError,
             "Truncated HPACK string payload",
@@ -2881,8 +2916,9 @@ impl HpackCodec {
             if let Some(idx) = exact {
                 hpack_encode_int(&mut out, 7, 0x80, idx as u64);
             } else {
-                let should_index = !matches!(lname.as_str(), "authorization" | "cookie" | "set-cookie")
-                    && (lname.len() + value.len() + 32) <= self.table.max_size;
+                let should_index =
+                    !matches!(lname.as_str(), "authorization" | "cookie" | "set-cookie")
+                        && (lname.len() + value.len() + 32) <= self.table.max_size;
                 if should_index {
                     if let Some(nidx) = name_idx {
                         hpack_encode_int(&mut out, 6, 0x40, nidx as u64);
@@ -3176,9 +3212,12 @@ impl H2Frame {
                 }
                 (0x5u8, f, *stream_id, p)
             }
-            Self::Ping { ack, opaque } => {
-                (0x6u8, if *ack { H2_FLAG_ACK } else { 0 }, 0u32, opaque.to_vec())
-            }
+            Self::Ping { ack, opaque } => (
+                0x6u8,
+                if *ack { H2_FLAG_ACK } else { 0 },
+                0u32,
+                opaque.to_vec(),
+            ),
             Self::Goaway {
                 last_stream_id,
                 error_code,
@@ -3209,9 +3248,12 @@ impl H2Frame {
                 *stream_id,
                 header_block.clone(),
             ),
-            Self::Unknown { header, payload } => {
-                (header.frame_type, header.flags, header.stream_id, payload.clone())
-            }
+            Self::Unknown { header, payload } => (
+                header.frame_type,
+                header.flags,
+                header.stream_id,
+                payload.clone(),
+            ),
         };
 
         let hdr = H2FrameHeader {
@@ -3226,7 +3268,11 @@ impl H2Frame {
         out
     }
 
-    pub fn decode(hdr: H2FrameHeader, payload: &[u8], max_frame_size: u32) -> Result<Self, H2Error> {
+    pub fn decode(
+        hdr: H2FrameHeader,
+        payload: &[u8],
+        max_frame_size: u32,
+    ) -> Result<Self, H2Error> {
         if hdr.length > max_frame_size || payload.len() != hdr.length as usize {
             return Err(H2Error::conn(
                 H2ErrorCode::FrameSizeError,
@@ -3377,7 +3423,9 @@ impl H2Frame {
                 }
                 Ok(Self::RstStream {
                     stream_id: hdr.stream_id,
-                    error_code: u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]),
+                    error_code: u32::from_be_bytes([
+                        payload[0], payload[1], payload[2], payload[3],
+                    ]),
                 })
             }
             0x4 => {
@@ -3400,14 +3448,14 @@ impl H2Frame {
                         params: Vec::new(),
                     });
                 }
-                if payload.len() % 6 != 0 {
+                if !payload.len().is_multiple_of(6) {
                     return Err(H2Error::conn(
                         H2ErrorCode::FrameSizeError,
                         "SETTINGS payload must be multiple of 6 bytes",
                     ));
                 }
                 let mut params = Vec::with_capacity(payload.len() / 6);
-                for chunk in payload.chunks_exact(6) {
+                for chunk in payload.as_chunks::<6>().0 {
                     let id = u16::from_be_bytes([chunk[0], chunk[1]]);
                     let val = u32::from_be_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
                     match id {
@@ -3649,9 +3697,7 @@ fn read_exact_resilient<R: Read>(
         match reader.read(&mut buf[off..]) {
             Ok(0) => return Err(io::Error::new(ErrorKind::UnexpectedEof, "EOF")),
             Ok(n) => off += n,
-            Err(ref e)
-                if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut =>
-            {
+            Err(ref e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {
                 if off == 0 && allow_idle_before_first_byte {
                     return Ok(false);
                 }
@@ -3760,7 +3806,11 @@ pub struct H2ClientConn {
 }
 
 impl H2ClientConn {
-    pub fn connect(url_or_addr: &str, insecure: bool, ca_pem: Option<&str>) -> Result<Self, String> {
+    pub fn connect(
+        url_or_addr: &str,
+        insecure: bool,
+        ca_pem: Option<&str>,
+    ) -> Result<Self, String> {
         let parsed = parse_url(url_or_addr)?;
         let use_tls = parsed.scheme == "https" || parsed.scheme == "h2";
         let addr_str = format_socket_addr(&parsed.host, parsed.port);
@@ -3786,7 +3836,10 @@ impl H2ClientConn {
                 return Err(format!("TLS ALPN did not negotiate 'h2', got {:?}", alpn));
             }
             let _ = sock.set_read_timeout(Some(Duration::from_millis(2)));
-            (H2ClientIo::Tls(rustls::StreamOwned::new(conn, sock)), alpn)
+            (
+                H2ClientIo::Tls(Box::new(rustls::StreamOwned::new(conn, sock))),
+                alpn,
+            )
         } else {
             (H2ClientIo::Plain(tcp), None)
         };
@@ -3794,10 +3847,15 @@ impl H2ClientConn {
         // Send HTTP/2 connection preface + initial SETTINGS
         io_stream
             .write_all(H2_PREFACE)
-            .and_then(|_| io_stream.write_all(&H2Frame::Settings {
-                ack: false,
-                params: vec![(0x4, 65535), (0x5, 16384)],
-            }.encode()))
+            .and_then(|_| {
+                io_stream.write_all(
+                    &H2Frame::Settings {
+                        ack: false,
+                        params: vec![(0x4, 65535), (0x5, 16384)],
+                    }
+                    .encode(),
+                )
+            })
             .and_then(|_| io_stream.flush())
             .map_err(|e| format!("Failed sending H2 preface: {}", e))?;
 
@@ -3815,7 +3873,11 @@ impl H2ClientConn {
         Ok(Self {
             id,
             authority: parsed.authority,
-            scheme: if use_tls { "https".to_string() } else { "http".to_string() },
+            scheme: if use_tls {
+                "https".to_string()
+            } else {
+                "http".to_string()
+            },
             negotiated_alpn: alpn,
             next_stream_id: AtomicU64::new(1),
             cmd_tx,
@@ -3855,7 +3917,14 @@ impl H2ClientConn {
         let sid = self.next_stream_id.fetch_add(2, Ordering::SeqCst) as u32;
         let mut hdr_list = vec![
             (":method".to_string(), method.to_ascii_uppercase()),
-            (":path".to_string(), if path.is_empty() { "/".to_string() } else { path.to_string() }),
+            (
+                ":path".to_string(),
+                if path.is_empty() {
+                    "/".to_string()
+                } else {
+                    path.to_string()
+                },
+            ),
             (":scheme".to_string(), self.scheme.clone()),
             (":authority".to_string(), self.authority.clone()),
         ];
@@ -3881,10 +3950,7 @@ impl H2ClientConn {
         Ok(done_rx)
     }
 
-    pub fn multiplex(
-        &self,
-        reqs: &[(String, String, IndexMap<String, Vec<String>>, Vec<u8>)],
-    ) -> Result<Vec<H2Response>, String> {
+    pub fn multiplex(&self, reqs: &[RawRequestTuple]) -> Result<Vec<H2Response>, String> {
         let mut rxs = Vec::with_capacity(reqs.len());
         for (m, p, h, b) in reqs {
             rxs.push(self.submit_request(m, p, h, b)?);
@@ -3903,7 +3969,10 @@ impl H2ClientConn {
     pub fn ping(&self, opaque: [u8; 8]) -> Result<(), String> {
         let (tx, rx) = mpsc::channel();
         self.cmd_tx
-            .send(H2MuxMsg::Ping { opaque, done_tx: tx })
+            .send(H2MuxMsg::Ping {
+                opaque,
+                done_tx: tx,
+            })
             .map_err(|_| "HTTP/2 driver stopped".to_string())?;
         rx.recv_timeout(Duration::from_secs(5))
             .map_err(|_| "HTTP/2 PING ACK timed out".to_string())??;
@@ -3977,7 +4046,7 @@ impl Drop for H2ClientConn {
 
 enum H2ClientIo {
     Plain(TcpStream),
-    Tls(rustls::StreamOwned<rustls::ClientConnection, TcpStream>),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
 }
 
 impl Read for H2ClientIo {
@@ -4169,10 +4238,10 @@ fn run_h2_client_mux(
                         }
                         .encode(),
                     );
-                    if let Some(mut st) = streams.remove(&stream_id) {
-                        if let Some(tx) = st.done_tx.take() {
-                            let _ = tx.send(Err("Stream reset by client".to_string()));
-                        }
+                    if let Some(mut st) = streams.remove(&stream_id)
+                        && let Some(tx) = st.done_tx.take()
+                    {
+                        let _ = tx.send(Err("Stream reset by client".to_string()));
                     }
                     wrote = true;
                 }
@@ -4207,55 +4276,62 @@ fn run_h2_client_mux(
         if !running.load(Ordering::Acquire) {
             break;
         }
-        if wrote || !streams.is_empty() {
-            if flush_h2_stream_data(&mut io, &mut streams, &mut conn_send_window, peer_max_frame_size as usize).is_err() {
-                break;
-            }
+        if (wrote || !streams.is_empty())
+            && flush_h2_stream_data(
+                &mut io,
+                &mut streams,
+                &mut conn_send_window,
+                peer_max_frame_size as usize,
+            )
+            .is_err()
+        {
+            break;
         }
 
         // 2. Read next inbound frame (non-blocking / 2ms timeout)
         match read_h2_frame_resilient(&mut io, 16384, &running, true) {
             Ok(None) => continue,
             Ok(Some(frame)) => {
-                if assembler.is_awaiting_continuation() || matches!(frame, H2Frame::Headers { .. } | H2Frame::Continuation { .. }) {
+                if assembler.is_awaiting_continuation()
+                    || matches!(
+                        frame,
+                        H2Frame::Headers { .. } | H2Frame::Continuation { .. }
+                    )
+                {
                     match assembler.process_frame(frame.clone()) {
-                        Ok(Some((sid, end_stream, block))) => {
-                            match hpack_dec.decode(&block) {
-                                Ok(decoded) => {
-                                    if let Some(st) = streams.get_mut(&sid) {
-                                        st.headers.extend(decoded);
-                                        if end_stream {
-                                            if let Some(mut finished) = streams.remove(&sid) {
-                                                finish_client_h2_stream(sid, &mut finished);
-                                            }
-                                        }
+                        Ok(Some((sid, end_stream, block))) => match hpack_dec.decode(&block) {
+                            Ok(decoded) => {
+                                if let Some(st) = streams.get_mut(&sid) {
+                                    st.headers.extend(decoded);
+                                    if end_stream && let Some(mut finished) = streams.remove(&sid) {
+                                        finish_client_h2_stream(sid, &mut finished);
                                     }
-                                    continue;
                                 }
-                                Err(e) => {
-                                    let _ = io.write_all(
-                                        &H2Frame::Goaway {
-                                            last_stream_id: 0,
-                                            error_code: e.code.as_u32(),
-                                            debug_data: e.message.clone().into_bytes(),
-                                        }
-                                        .encode(),
-                                    );
-                                    let _ = io.flush();
-                                    let msg = e.to_string();
-                                    for (_, mut st) in streams.drain() {
-                                        if let Some(tx) = st.done_tx.take() {
-                                            let _ = tx.send(Err(msg.clone()));
-                                        }
+                                continue;
+                            }
+                            Err(e) => {
+                                let _ = io.write_all(
+                                    &H2Frame::Goaway {
+                                        last_stream_id: 0,
+                                        error_code: e.code.as_u32(),
+                                        debug_data: e.message.clone().into_bytes(),
                                     }
-                                    for (_, tx) in pending_pings.drain() {
+                                    .encode(),
+                                );
+                                let _ = io.flush();
+                                let msg = e.to_string();
+                                for (_, mut st) in streams.drain() {
+                                    if let Some(tx) = st.done_tx.take() {
                                         let _ = tx.send(Err(msg.clone()));
                                     }
-                                    running.store(false, Ordering::SeqCst);
-                                    break;
                                 }
+                                for (_, tx) in pending_pings.drain() {
+                                    let _ = tx.send(Err(msg.clone()));
+                                }
+                                running.store(false, Ordering::SeqCst);
+                                break;
                             }
-                        }
+                        },
                         Ok(None) => continue,
                         Err(e) => {
                             let _ = io.write_all(
@@ -4315,10 +4391,8 @@ fn run_h2_client_mux(
                                 st.recv_consumed = 0;
                             }
                             let _ = io.flush();
-                            if end_stream {
-                                if let Some(mut finished) = streams.remove(&stream_id) {
-                                    finish_client_h2_stream(stream_id, &mut finished);
-                                }
+                            if end_stream && let Some(mut finished) = streams.remove(&stream_id) {
+                                finish_client_h2_stream(stream_id, &mut finished);
                             }
                         }
                     }
@@ -4379,10 +4453,10 @@ fn run_h2_client_mux(
                         stream_id,
                         error_code,
                     } => {
-                        if let Some(mut st) = streams.remove(&stream_id) {
-                            if let Some(tx) = st.done_tx.take() {
-                                let _ = tx.send(Err(format!("RST_STREAM error {}", error_code)));
-                            }
+                        if let Some(mut st) = streams.remove(&stream_id)
+                            && let Some(tx) = st.done_tx.take()
+                        {
+                            let _ = tx.send(Err(format!("RST_STREAM error {}", error_code)));
                         }
                     }
                     H2Frame::Goaway { error_code, .. } => {
@@ -4440,10 +4514,7 @@ struct H2ServerStream {
 }
 
 enum H2ServerOutMsg {
-    Response {
-        stream_id: u32,
-        resp: WireResponse,
-    },
+    Response { stream_id: u32, resp: WireResponse },
 }
 
 fn serve_h2_connection(
@@ -4465,7 +4536,7 @@ fn serve_h2_connection(
                     return;
                 }
                 let _ = sock.set_read_timeout(Some(Duration::from_millis(2)));
-                ServerIo::Tls(rustls::StreamOwned::new(conn, sock))
+                ServerIo::Tls(Box::new(rustls::StreamOwned::new(conn, sock)))
             }
             Err(_) => return,
         }
@@ -4474,7 +4545,7 @@ fn serve_h2_connection(
     };
 
     let mut preface = [0u8; 24];
-    if read_exact_resilient(&mut io, &mut preface, running, false).unwrap_or(false) == false {
+    if !read_exact_resilient(&mut io, &mut preface, running, false).unwrap_or(false) {
         return;
     }
     if &preface != H2_PREFACE {
@@ -4619,7 +4690,10 @@ fn serve_h2_connection(
             Ok(None) => continue,
             Ok(Some(frame)) => {
                 if assembler.is_awaiting_continuation()
-                    || matches!(frame, H2Frame::Headers { .. } | H2Frame::Continuation { .. })
+                    || matches!(
+                        frame,
+                        H2Frame::Headers { .. } | H2Frame::Continuation { .. }
+                    )
                 {
                     match assembler.process_frame(frame) {
                         Ok(Some((sid, end_stream, block))) => {
@@ -4631,17 +4705,10 @@ fn serve_h2_connection(
                                         recv_consumed: 0,
                                     });
                                     st.headers.extend(hdrs);
-                                    if end_stream {
-                                        if let Some(done_st) = streams.remove(&sid) {
-                                            spawn_h2_server_stream(
-                                                sid,
-                                                done_st,
-                                                router,
-                                                ctx,
-                                                stats,
-                                                &out_tx,
-                                            );
-                                        }
+                                    if end_stream && let Some(done_st) = streams.remove(&sid) {
+                                        spawn_h2_server_stream(
+                                            sid, done_st, router, ctx, stats, &out_tx,
+                                        );
                                     }
                                 }
                                 Err(e) => {
@@ -4726,17 +4793,10 @@ fn serve_h2_connection(
                                 st.recv_consumed = 0;
                             }
                             let _ = io.flush();
-                            if end_stream {
-                                if let Some(done_st) = streams.remove(&stream_id) {
-                                    spawn_h2_server_stream(
-                                        stream_id,
-                                        done_st,
-                                        router,
-                                        ctx,
-                                        stats,
-                                        &out_tx,
-                                    );
-                                }
+                            if end_stream && let Some(done_st) = streams.remove(&stream_id) {
+                                spawn_h2_server_stream(
+                                    stream_id, done_st, router, ctx, stats, &out_tx,
+                                );
                             }
                         }
                     }
@@ -4925,10 +4985,7 @@ pub struct QuicHeader {
     pub spin: bool,
 }
 
-pub fn parse_quic_header_to_pn(
-    buf: &[u8],
-    short_dcid_len: usize,
-) -> Result<QuicHeader, String> {
+pub fn parse_quic_header_to_pn(buf: &[u8], short_dcid_len: usize) -> Result<QuicHeader, String> {
     if buf.is_empty() {
         return Err("Empty QUIC packet".to_string());
     }
@@ -5023,7 +5080,7 @@ pub fn encode_pn(full_pn: u64, largest_acked: Option<u64>) -> (usize, Vec<u8>) {
     } else {
         64 - (num_unacked * 2).leading_zeros()
     };
-    let pn_len = ((min_bits as usize + 7) / 8).clamp(1, 4);
+    let pn_len = (min_bits as usize).div_ceil(8).clamp(1, 4);
     let be = full_pn.to_be_bytes();
     (pn_len, be[8 - pn_len..].to_vec())
 }
@@ -5429,9 +5486,7 @@ pub fn derive_initial_secrets(dcid: &[u8]) -> Result<(Vec<u8>, QuicKeys, QuicKey
     let initial_prk = salt.extract(dcid);
 
     let mut initial_secret = vec![0u8; 32];
-    initial_prk
-        .expand(&[], HkdfOutputLen(32))
-        .ok(); // Note: PRK bytes aren't directly exposed, so derive from initial_prk directly:
+    initial_prk.expand(&[], HkdfOutputLen(32)).ok(); // Note: PRK bytes aren't directly exposed, so derive from initial_prk directly:
     // Re-derive client/server secrets directly from initial_prk:
     let client_secret = hkdf_expand_label(&initial_prk, b"client in", b"", 32)?;
     let server_secret = hkdf_expand_label(&initial_prk, b"server in", b"", 32)?;
@@ -5462,6 +5517,7 @@ pub fn derive_hkdf_traffic_keys(
     ))
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum QuicCipher {
     Ring(QuicKeys),
     Rustls(rustls::quic::DirectionalKeys),
@@ -5487,12 +5543,7 @@ impl QuicCipher {
         }
     }
 
-    fn open_payload<'a>(
-        &self,
-        pn: u64,
-        aad: &[u8],
-        buf: &'a mut [u8],
-    ) -> Result<&'a [u8], String> {
+    fn open_payload<'a>(&self, pn: u64, aad: &[u8], buf: &'a mut [u8]) -> Result<&'a [u8], String> {
         match self {
             Self::Ring(k) => {
                 let nonce = k.make_nonce(pn);
@@ -5508,7 +5559,13 @@ impl QuicCipher {
         }
     }
 
-    fn apply_hp(&self, sample: &[u8], first: &mut u8, pn_bytes: &mut [u8], is_long: bool) -> Result<(), String> {
+    fn apply_hp(
+        &self,
+        sample: &[u8],
+        first: &mut u8,
+        pn_bytes: &mut [u8],
+        is_long: bool,
+    ) -> Result<(), String> {
         match self {
             Self::Ring(k) => {
                 let mask = k
@@ -5528,7 +5585,13 @@ impl QuicCipher {
         }
     }
 
-    fn remove_hp(&self, sample: &[u8], first: &mut u8, pn_bytes: &mut [u8], is_long: bool) -> Result<(), String> {
+    fn remove_hp(
+        &self,
+        sample: &[u8],
+        first: &mut u8,
+        pn_bytes: &mut [u8],
+        is_long: bool,
+    ) -> Result<(), String> {
         match self {
             Self::Ring(k) => {
                 let mask = k
@@ -5556,6 +5619,7 @@ impl QuicCipher {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn seal_quic_packet(
     pkt_type: QuicPacketType,
     dcid: &[u8],
@@ -5620,7 +5684,12 @@ pub fn seal_quic_packet(
     }
     let sample = packet[sample_start..sample_start + 16].to_vec();
     let (head_slice, pn_slice) = packet.split_at_mut(pn_offset);
-    cipher.apply_hp(&sample, &mut head_slice[0], &mut pn_slice[..pn_len], is_long)?;
+    cipher.apply_hp(
+        &sample,
+        &mut head_slice[0],
+        &mut pn_slice[..pn_len],
+        is_long,
+    )?;
     Ok(packet)
 }
 
@@ -5656,7 +5725,12 @@ pub fn open_quic_packet(
     // For Ring we unmask first byte then exact pn_len; for Rustls we inspect first byte via Ring-compatible mask or pass slice
     match cipher {
         QuicCipher::Ring(_) => {
-            cipher.remove_hp(&sample, &mut first_part[0], &mut rest_part[..max_pn], is_long)?;
+            cipher.remove_hp(
+                &sample,
+                &mut first_part[0],
+                &mut rest_part[..max_pn],
+                is_long,
+            )?;
         }
         QuicCipher::Rustls(dk) => {
             // Note: rustls::quic::HeaderProtectionKey::decrypt_in_place expects exact pn slice length,
@@ -5670,7 +5744,11 @@ pub fn open_quic_packet(
             let mut tmp = [0u8; 4];
             tmp[..max_pn].copy_from_slice(&rest_part[..max_pn]);
             let mut first_copy = first_part[0];
-            if dk.header.decrypt_in_place(&sample, &mut first_copy, &mut tmp).is_ok() {
+            if dk
+                .header
+                .decrypt_in_place(&sample, &mut first_copy, &mut tmp)
+                .is_ok()
+            {
                 first_part[0] = first_copy;
                 let pn_len = ((first_copy & 0x03) as usize) + 1;
                 rest_part[..pn_len].copy_from_slice(&tmp[..pn_len]);
@@ -5680,13 +5758,16 @@ pub fn open_quic_packet(
                 for try_len in 1..=max_pn {
                     let mut fc = first_part[0];
                     let mut slice = rest_part[..try_len].to_vec();
-                    if dk.header.decrypt_in_place(&sample, &mut fc, &mut slice).is_ok() {
-                        if ((fc & 0x03) as usize) + 1 == try_len {
-                            first_part[0] = fc;
-                            rest_part[..try_len].copy_from_slice(&slice);
-                            ok = true;
-                            break;
-                        }
+                    if dk
+                        .header
+                        .decrypt_in_place(&sample, &mut fc, &mut slice)
+                        .is_ok()
+                        && ((fc & 0x03) as usize) + 1 == try_len
+                    {
+                        first_part[0] = fc;
+                        rest_part[..try_len].copy_from_slice(&slice);
+                        ok = true;
+                        break;
                     }
                 }
                 if !ok {
@@ -5777,8 +5858,14 @@ pub const QPACK_STATIC_TABLE: [(&str, &str); 99] = [
     ("content-type", "text/plain;charset=utf-8"),
     ("range", "bytes=0-"),
     ("strict-transport-security", "max-age=31536000"),
-    ("strict-transport-security", "max-age=31536000; includesubdomains"),
-    ("strict-transport-security", "max-age=31536000; includesubdomains; preload"),
+    (
+        "strict-transport-security",
+        "max-age=31536000; includesubdomains",
+    ),
+    (
+        "strict-transport-security",
+        "max-age=31536000; includesubdomains; preload",
+    ),
     ("vary", "accept-encoding"),
     ("vary", "origin"),
     ("x-content-type-options", "nosniff"),
@@ -5805,7 +5892,10 @@ pub const QPACK_STATIC_TABLE: [(&str, &str); 99] = [
     ("access-control-request-method", "post"),
     ("alt-svc", "clear"),
     ("authorization", ""),
-    ("content-security-policy", "script-src 'none'; object-src 'none'; base-uri 'none'"),
+    (
+        "content-security-policy",
+        "script-src 'none'; object-src 'none'; base-uri 'none'",
+    ),
     ("early-data", "1"),
     ("expect-ct", ""),
     ("forwarded", ""),
@@ -6078,12 +6168,10 @@ impl H3StreamReassembler {
         if self.overflowed {
             return Err("H3 stream already exceeded max buffer size".to_string());
         }
-        let end = offset
-            .checked_add(data.len() as u64)
-            .ok_or_else(|| {
-                self.overflowed = true;
-                "H3 stream offset overflow".to_string()
-            })?;
+        let end = offset.checked_add(data.len() as u64).ok_or_else(|| {
+            self.overflowed = true;
+            "H3 stream offset overflow".to_string()
+        })?;
         if end > MAX_H3_STREAM_BYTES as u64 {
             self.overflowed = true;
             return Err("H3 stream exceeds MAX_H3_STREAM_BYTES".to_string());
@@ -6408,14 +6496,16 @@ impl H3Server {
                                         state.hs_write = Some(QuicCipher::Rustls(keys.local));
                                     }
                                     Some(rustls::quic::KeyChange::OneRtt { keys, .. }) => {
-                                        state.app_read = Some(Arc::new(QuicCipher::Rustls(keys.remote)));
-                                        state.app_write = Some(Arc::new(QuicCipher::Rustls(keys.local)));
+                                        state.app_read =
+                                            Some(Arc::new(QuicCipher::Rustls(keys.remote)));
+                                        state.app_write =
+                                            Some(Arc::new(QuicCipher::Rustls(keys.local)));
                                     }
                                     None => break,
                                 }
                             }
-                            if !sent_init_ack {
-                                if let Ok(ipkt) = seal_quic_packet(
+                            if !sent_init_ack
+                                && let Ok(ipkt) = seal_quic_packet(
                                     QuicPacketType::Initial,
                                     &state.client_scid,
                                     &server_scid_vec,
@@ -6425,9 +6515,9 @@ impl H3Server {
                                     &hs_reply_frames,
                                     &s_cipher,
                                     0,
-                                ) {
-                                    let _ = srv_sock.send_to(&ipkt, peer_addr);
-                                }
+                                )
+                            {
+                                let _ = srv_sock.send_to(&ipkt, peer_addr);
                             }
                             tls_handshakes.insert(server_scid_vec, state);
                         } else {
@@ -6439,13 +6529,10 @@ impl H3Server {
                             };
 
                             // Control stream SETTINGS frame inside CRYPTO handshake confirmation
-                            let settings_frame = H3Frame::Settings(vec![
-                                (0x01, 0),
-                                (0x06, 65536),
-                                (0x07, 0),
-                            ])
-                            .encode()
-                            .unwrap_or_default();
+                            let settings_frame =
+                                H3Frame::Settings(vec![(0x01, 0), (0x06, 65536), (0x07, 0)])
+                                    .encode()
+                                    .unwrap_or_default();
                             let mut crypto_hello = Vec::new();
                             crypto_hello.push(server_scid_vec.len() as u8);
                             crypto_hello.extend_from_slice(&server_scid_vec);
@@ -6525,28 +6612,28 @@ impl H3Server {
                         loop {
                             let mut hs_out = Vec::new();
                             let kc = state.qconn.write_hs(&mut hs_out);
-                            if !hs_out.is_empty() {
-                                if let Some(ref hw) = state.hs_write {
-                                    for chunk in hs_out.chunks(1150) {
-                                        let off = state.hs_crypto_out_off;
-                                        state.hs_crypto_out_off += chunk.len() as u64;
-                                        if let Ok(hpkt) = seal_quic_packet(
-                                            QuicPacketType::Handshake,
-                                            &state.client_scid,
-                                            &dcid_key,
-                                            &[],
-                                            state.hs_pn_out,
-                                            None,
-                                            &[QuicFrame::Crypto {
-                                                offset: off,
-                                                data: chunk.to_vec(),
-                                            }],
-                                            hw,
-                                            0,
-                                        ) {
-                                            state.hs_pn_out += 1;
-                                            let _ = srv_sock.send_to(&hpkt, peer_addr);
-                                        }
+                            if !hs_out.is_empty()
+                                && let Some(ref hw) = state.hs_write
+                            {
+                                for chunk in hs_out.chunks(1150) {
+                                    let off = state.hs_crypto_out_off;
+                                    state.hs_crypto_out_off += chunk.len() as u64;
+                                    if let Ok(hpkt) = seal_quic_packet(
+                                        QuicPacketType::Handshake,
+                                        &state.client_scid,
+                                        &dcid_key,
+                                        &[],
+                                        state.hs_pn_out,
+                                        None,
+                                        &[QuicFrame::Crypto {
+                                            offset: off,
+                                            data: chunk.to_vec(),
+                                        }],
+                                        hw,
+                                        0,
+                                    ) {
+                                        state.hs_pn_out += 1;
+                                        let _ = srv_sock.send_to(&hpkt, peer_addr);
                                     }
                                 }
                             }
@@ -6556,50 +6643,50 @@ impl H3Server {
                                     state.hs_write = Some(QuicCipher::Rustls(keys.local));
                                 }
                                 Some(rustls::quic::KeyChange::OneRtt { keys, .. }) => {
-                                    state.app_read = Some(Arc::new(QuicCipher::Rustls(keys.remote)));
-                                    state.app_write = Some(Arc::new(QuicCipher::Rustls(keys.local)));
+                                    state.app_read =
+                                        Some(Arc::new(QuicCipher::Rustls(keys.remote)));
+                                    state.app_write =
+                                        Some(Arc::new(QuicCipher::Rustls(keys.local)));
                                 }
                                 None => break,
                             }
                         }
-                        if !state.qconn.is_handshaking() {
-                            if let Some(done_state) = tls_handshakes.remove(&dcid_key) {
-                                if let (Some(app_r), Some(app_w)) =
-                                    (done_state.app_read, done_state.app_write)
-                                {
-                                    if let Ok(ack_pkt) = seal_quic_packet(
-                                        QuicPacketType::OneRtt,
-                                        &done_state.client_scid,
-                                        &[],
-                                        &[],
-                                        0,
-                                        None,
-                                        &[QuicFrame::Ack {
-                                            largest: opened.pn,
-                                            delay: 0,
-                                            first_range: 0,
-                                            ranges: Vec::new(),
-                                            ecn: None,
-                                        }],
-                                        &app_w,
-                                        0,
-                                    ) {
-                                        let _ = srv_sock.send_to(&ack_pkt, done_state.peer_addr);
-                                    }
-                                    peers_by_scid.insert(
-                                        dcid_key,
-                                        H3ServerPeer {
-                                            peer_addr: done_state.peer_addr,
-                                            client_scid: done_state.client_scid,
-                                            app_read: app_r,
-                                            app_write: app_w,
-                                            next_pn: Arc::new(AtomicU64::new(1)),
-                                            largest_pn: -1,
-                                            streams: HashMap::new(),
-                                        },
-                                    );
-                                }
+                        if !state.qconn.is_handshaking()
+                            && let Some(done_state) = tls_handshakes.remove(&dcid_key)
+                            && let (Some(app_r), Some(app_w)) =
+                                (done_state.app_read, done_state.app_write)
+                        {
+                            if let Ok(ack_pkt) = seal_quic_packet(
+                                QuicPacketType::OneRtt,
+                                &done_state.client_scid,
+                                &[],
+                                &[],
+                                0,
+                                None,
+                                &[QuicFrame::Ack {
+                                    largest: opened.pn,
+                                    delay: 0,
+                                    first_range: 0,
+                                    ranges: Vec::new(),
+                                    ecn: None,
+                                }],
+                                &app_w,
+                                0,
+                            ) {
+                                let _ = srv_sock.send_to(&ack_pkt, done_state.peer_addr);
                             }
+                            peers_by_scid.insert(
+                                dcid_key,
+                                H3ServerPeer {
+                                    peer_addr: done_state.peer_addr,
+                                    client_scid: done_state.client_scid,
+                                    app_read: app_r,
+                                    app_write: app_w,
+                                    next_pn: Arc::new(AtomicU64::new(1)),
+                                    largest_pn: -1,
+                                    streams: HashMap::new(),
+                                },
+                            );
                         }
                     }
                 } else {
@@ -6611,8 +6698,7 @@ impl H3Server {
                     let Some(peer) = peers_by_scid.get_mut(dcid) else {
                         continue;
                     };
-                    let Ok((opened, _)) =
-                        open_quic_packet(pkt, 8, peer.largest_pn, &peer.app_read)
+                    let Ok((opened, _)) = open_quic_packet(pkt, 8, peer.largest_pn, &peer.app_read)
                     else {
                         continue;
                     };
@@ -6644,16 +6730,14 @@ impl H3Server {
                                     peer.streams.remove(&stream_id);
                                     srv_reqs.fetch_add(1, Ordering::Relaxed);
                                     let r_snap = srv_router.read().unwrap().clone();
-                                    let ctx_snap = srv_ctx
-                                        .read()
-                                        .unwrap()
-                                        .clone()
-                                        .unwrap_or(WorkerEnvContext {
+                                    let ctx_snap = srv_ctx.read().unwrap().clone().unwrap_or(
+                                        WorkerEnvContext {
                                             env_root: None,
                                             current_file: None,
                                             embedded_archive: None,
                                             embedded_bytecode: None,
-                                        });
+                                        },
+                                    );
                                     let sock_out = srv_sock.clone();
                                     let c_scid = peer.client_scid.clone();
                                     let app_w = peer.app_write.clone();
@@ -6720,7 +6804,10 @@ impl H3Server {
 
     pub fn stats_map(&self) -> Value {
         let mut m = IndexMap::new();
-        m.insert("port".to_string(), Value::Int(self.local_addr.port() as i64));
+        m.insert(
+            "port".to_string(),
+            Value::Int(self.local_addr.port() as i64),
+        );
         m.insert(
             "local_addr".to_string(),
             Value::String(self.local_addr.to_string()),
@@ -6747,6 +6834,7 @@ impl Drop for H3Server {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_h3_stream_request(
     stream_id: u64,
     stream_bytes: &[u8],
@@ -7036,9 +7124,9 @@ impl H3Client {
                                 QuicFrame::Crypto { offset, data } => {
                                     let bytes = init_crypto.push_and_drain(*offset, data)?;
                                     if !bytes.is_empty() {
-                                        qconn
-                                            .read_hs(&bytes)
-                                            .map_err(|e| format!("QUIC TLS Initial read_hs failed: {}", e))?;
+                                        qconn.read_hs(&bytes).map_err(|e| {
+                                            format!("QUIC TLS Initial read_hs failed: {}", e)
+                                        })?;
                                     }
                                 }
                                 _ => {}
@@ -7065,9 +7153,9 @@ impl H3Client {
                                 QuicFrame::Crypto { offset, data } => {
                                     let bytes = hs_crypto.push_and_drain(*offset, data)?;
                                     if !bytes.is_empty() {
-                                        qconn
-                                            .read_hs(&bytes)
-                                            .map_err(|e| format!("QUIC TLS Handshake read_hs failed: {}", e))?;
+                                        qconn.read_hs(&bytes).map_err(|e| {
+                                            format!("QUIC TLS Handshake read_hs failed: {}", e)
+                                        })?;
                                     }
                                 }
                                 _ => {}
@@ -7075,19 +7163,17 @@ impl H3Client {
                         }
                     }
                     QuicPacketType::OneRtt => {
-                        if sent_finished {
-                            if let Some(ref a_read) = app_read {
-                                let (opened, _) = open_quic_packet(
-                                    &buf[..n],
-                                    client_scid.len(),
-                                    app_largest_pn,
-                                    a_read,
-                                )?;
-                                if opened.pn as i64 > app_largest_pn {
-                                    app_largest_pn = opened.pn as i64;
-                                }
-                                break;
+                        if sent_finished && let Some(ref a_read) = app_read {
+                            let (opened, _) = open_quic_packet(
+                                &buf[..n],
+                                client_scid.len(),
+                                app_largest_pn,
+                                a_read,
+                            )?;
+                            if opened.pn as i64 > app_largest_pn {
+                                app_largest_pn = opened.pn as i64;
                             }
+                            break;
                         }
                         continue;
                     }
@@ -7097,29 +7183,29 @@ impl H3Client {
                 loop {
                     let mut hs_out = Vec::new();
                     let kc = qconn.write_hs(&mut hs_out);
-                    if !hs_out.is_empty() {
-                        if let (Some(hw), Some(scid)) = (&hs_write, &server_scid) {
-                            for chunk in hs_out.chunks(1150) {
-                                let off = hs_crypto_out_off;
-                                hs_crypto_out_off += chunk.len() as u64;
-                                let hpkt = seal_quic_packet(
-                                    QuicPacketType::Handshake,
-                                    scid,
-                                    &client_scid,
-                                    &[],
-                                    hs_pn_out,
-                                    None,
-                                    &[QuicFrame::Crypto {
-                                        offset: off,
-                                        data: chunk.to_vec(),
-                                    }],
-                                    hw,
-                                    0,
-                                )?;
-                                hs_pn_out += 1;
-                                sock.send(&hpkt)
-                                    .map_err(|e| format!("Failed sending QUIC TLS Handshake: {}", e))?;
-                            }
+                    if !hs_out.is_empty()
+                        && let (Some(hw), Some(scid)) = (&hs_write, &server_scid)
+                    {
+                        for chunk in hs_out.chunks(1150) {
+                            let off = hs_crypto_out_off;
+                            hs_crypto_out_off += chunk.len() as u64;
+                            let hpkt = seal_quic_packet(
+                                QuicPacketType::Handshake,
+                                scid,
+                                &client_scid,
+                                &[],
+                                hs_pn_out,
+                                None,
+                                &[QuicFrame::Crypto {
+                                    offset: off,
+                                    data: chunk.to_vec(),
+                                }],
+                                hw,
+                                0,
+                            )?;
+                            hs_pn_out += 1;
+                            sock.send(&hpkt)
+                                .map_err(|e| format!("Failed sending QUIC TLS Handshake: {}", e))?;
                         }
                     }
                     match kc {
@@ -7137,10 +7223,11 @@ impl H3Client {
                 }
             }
 
-            let server_scid =
-                server_scid.ok_or_else(|| "Server did not return SCID during QUIC TLS handshake".to_string())?;
-            let app_write =
-                app_write.ok_or_else(|| "QUIC TLS handshake missing 1-RTT write keys".to_string())?;
+            let server_scid = server_scid.ok_or_else(|| {
+                "Server did not return SCID during QUIC TLS handshake".to_string()
+            })?;
+            let app_write = app_write
+                .ok_or_else(|| "QUIC TLS handshake missing 1-RTT write keys".to_string())?;
             let app_read =
                 app_read.ok_or_else(|| "QUIC TLS handshake missing 1-RTT read keys".to_string())?;
 
@@ -7191,12 +7278,10 @@ impl H3Client {
                 QuicFrame::ConnectionClose { reason, .. } => {
                     return Err(format!("Server closed QUIC connection: {}", reason));
                 }
-                QuicFrame::Crypto { data, .. } => {
-                    if !data.is_empty() {
-                        let slen = data[0] as usize;
-                        if slen <= 20 && 1 + slen <= data.len() {
-                            server_scid = data[1..1 + slen].to_vec();
-                        }
+                QuicFrame::Crypto { data, .. } if !data.is_empty() => {
+                    let slen = data[0] as usize;
+                    if slen <= 20 && slen < data.len() {
+                        server_scid = data[1..1 + slen].to_vec();
                     }
                 }
                 _ => {}
@@ -7300,7 +7385,7 @@ impl H3Client {
         path: &str,
         headers: &IndexMap<String, Vec<String>>,
         body: &[u8],
-    ) -> Result<(u16, IndexMap<String, Vec<String>>, Vec<u8>, u64), String> {
+    ) -> Result<H3ResponseTuple, String> {
         let _guard = self.io_lock.lock().unwrap();
         let sid = self.next_stream_id.fetch_add(4, Ordering::SeqCst);
         self.send_stream_request(sid, method, path, headers, body)?;
@@ -7317,7 +7402,9 @@ impl H3Client {
                 .recv(&mut buf)
                 .map_err(|e| format!("H3 UDP recv failed: {}", e))?;
             let lp = *self.largest_pn.lock().unwrap();
-            let Ok((opened, _)) = open_quic_packet(&buf[..n], self.client_scid.len(), lp, &self.app_read) else {
+            let Ok((opened, _)) =
+                open_quic_packet(&buf[..n], self.client_scid.len(), lp, &self.app_read)
+            else {
                 continue;
             };
             {
@@ -7334,28 +7421,23 @@ impl H3Client {
                     data,
                     ..
                 } = f
+                    && stream_id == sid
                 {
-                    if stream_id == sid {
-                        reasm.push(offset.unwrap_or(0), &data, fin)?;
-                        if let Some(bytes) = reasm.take_if_complete() {
-                            self.responses_recv.fetch_add(1, Ordering::Relaxed);
-                            return decode_h3_response_stream(sid, &bytes);
-                        }
+                    reasm.push(offset.unwrap_or(0), &data, fin)?;
+                    if let Some(bytes) = reasm.take_if_complete() {
+                        self.responses_recv.fetch_add(1, Ordering::Relaxed);
+                        return decode_h3_response_stream(sid, &bytes);
                     }
                 }
             }
         }
     }
 
-    pub fn multiplex(
-        &self,
-        reqs: &[(String, String, IndexMap<String, Vec<String>>, Vec<u8>)],
-    ) -> Result<Vec<(u16, IndexMap<String, Vec<String>>, Vec<u8>, u64)>, String> {
+    pub fn multiplex(&self, reqs: &[RawRequestTuple]) -> Result<Vec<H3ResponseTuple>, String> {
         let _guard = self.io_lock.lock().unwrap();
         let mut sids = Vec::with_capacity(reqs.len());
         let mut reasms: HashMap<u64, H3StreamReassembler> = HashMap::new();
-        let mut done: HashMap<u64, (u16, IndexMap<String, Vec<String>>, Vec<u8>, u64)> =
-            HashMap::new();
+        let mut done: HashMap<u64, H3ResponseTuple> = HashMap::new();
 
         for (m, p, h, b) in reqs {
             let sid = self.next_stream_id.fetch_add(4, Ordering::SeqCst);
@@ -7375,7 +7457,9 @@ impl H3Client {
                 .recv(&mut buf)
                 .map_err(|e| format!("H3 multiplex recv failed: {}", e))?;
             let lp = *self.largest_pn.lock().unwrap();
-            let Ok((opened, _)) = open_quic_packet(&buf[..n], self.client_scid.len(), lp, &self.app_read) else {
+            let Ok((opened, _)) =
+                open_quic_packet(&buf[..n], self.client_scid.len(), lp, &self.app_read)
+            else {
                 continue;
             };
             {
@@ -7392,20 +7476,22 @@ impl H3Client {
                     data,
                     ..
                 } = f
+                    && let Some(r) = reasms.get_mut(&stream_id)
                 {
-                    if let Some(r) = reasms.get_mut(&stream_id) {
-                        r.push(offset.unwrap_or(0), &data, fin)?;
-                        if let Some(bytes) = r.take_if_complete() {
-                            reasms.remove(&stream_id);
-                            self.responses_recv.fetch_add(1, Ordering::Relaxed);
-                            done.insert(stream_id, decode_h3_response_stream(stream_id, &bytes)?);
-                        }
+                    r.push(offset.unwrap_or(0), &data, fin)?;
+                    if let Some(bytes) = r.take_if_complete() {
+                        reasms.remove(&stream_id);
+                        self.responses_recv.fetch_add(1, Ordering::Relaxed);
+                        done.insert(stream_id, decode_h3_response_stream(stream_id, &bytes)?);
                     }
                 }
             }
         }
 
-        Ok(sids.into_iter().map(|sid| done.remove(&sid).unwrap()).collect())
+        Ok(sids
+            .into_iter()
+            .map(|sid| done.remove(&sid).unwrap())
+            .collect())
     }
 
     pub fn close(&self) {
@@ -7440,15 +7526,15 @@ impl H3Client {
             "responses_recv".to_string(),
             Value::Int(self.responses_recv.load(Ordering::Relaxed) as i64),
         );
-        m.insert("authority".to_string(), Value::String(self.authority.clone()));
+        m.insert(
+            "authority".to_string(),
+            Value::String(self.authority.clone()),
+        );
         Value::Map(Arc::new(RwLock::new(m)))
     }
 }
 
-fn decode_h3_response_stream(
-    stream_id: u64,
-    bytes: &[u8],
-) -> Result<(u16, IndexMap<String, Vec<String>>, Vec<u8>, u64), String> {
+fn decode_h3_response_stream(stream_id: u64, bytes: &[u8]) -> Result<H3ResponseTuple, String> {
     let frames = H3Frame::decode_all(bytes)?;
     let mut status: u16 = 200;
     let mut hdrs: IndexMap<String, Vec<String>> = IndexMap::new();
@@ -7608,7 +7694,10 @@ fn make_h2_conn_value(conn: &H2ClientConn) -> Value {
     let mut m = IndexMap::new();
     m.insert("_h2_conn_id".to_string(), Value::Int(conn.id as i64));
     m.insert("id".to_string(), Value::Int(conn.id as i64));
-    m.insert("authority".to_string(), Value::String(conn.authority.clone()));
+    m.insert(
+        "authority".to_string(),
+        Value::String(conn.authority.clone()),
+    );
     m.insert(
         "alpn".to_string(),
         conn.negotiated_alpn
@@ -7654,7 +7743,11 @@ fn get_map_id(
     }
 }
 
-fn apply_handler_or_routes(router: &mut RouterState, handler_val: &Value, span: Span) -> Result<(), RuntimeError> {
+fn apply_handler_or_routes(
+    router: &mut RouterState,
+    handler_val: &Value,
+    span: Span,
+) -> Result<(), RuntimeError> {
     if handler_val.is_callable() {
         router.fallback = Some(handler_val.clone());
         return Ok(());
@@ -7699,7 +7792,7 @@ fn extract_request_opts(
     method_default: &str,
     args: &[Value],
     span: Span,
-) -> Result<(String, String, IndexMap<String, Vec<String>>, Vec<u8>, bool, bool), RuntimeError> {
+) -> Result<ParsedRequestOpts, RuntimeError> {
     // Supports:
     // - request({ method, url/path, headers, body, json, retry, insecure })
     // - get(url, [opts]) / head(url, [opts]) / delete(url, [opts])
@@ -7820,10 +7913,7 @@ fn extract_request_opts(
     Ok((method, url, headers, body, retry, insecure))
 }
 
-fn extract_batch_requests(
-    val: &Value,
-    span: Span,
-) -> Result<Vec<(String, String, IndexMap<String, Vec<String>>, Vec<u8>)>, RuntimeError> {
+fn extract_batch_requests(val: &Value, span: Span) -> Result<Vec<RawRequestTuple>, RuntimeError> {
     let Value::Array(arr) = val else {
         return Err(RuntimeError::new("Expected an array of request objects".into()).at(span));
     };
@@ -7969,12 +8059,9 @@ pub fn eval_http_server_method(
                         } else {
                             vec![b"http/1.1".to_vec()]
                         };
-                        let cfg = build_tls_server_config(
-                            &cert.to_display(),
-                            &key.to_display(),
-                            alpn,
-                        )
-                        .map_err(|e| RuntimeError::new(e).at(span))?;
+                        let cfg =
+                            build_tls_server_config(&cert.to_display(), &key.to_display(), alpn)
+                                .map_err(|e| RuntimeError::new(e).at(span))?;
                         *srv.tls_config.lock().unwrap() = Some(cfg);
                     } else {
                         drop(g);
@@ -8050,11 +8137,7 @@ pub fn eval_http_pool_method(
 
     match method {
         "request" | "get" | "post" | "put" | "delete" | "patch" | "head" | "options" => {
-            let default_m = if method == "request" {
-                "GET"
-            } else {
-                method
-            };
+            let default_m = if method == "request" { "GET" } else { method };
             let (m, url, hdrs, body, retry, insecure) =
                 extract_request_opts(&default_m.to_ascii_uppercase(), &args, span)?;
             let resp = pool
@@ -8107,7 +8190,9 @@ pub fn eval_http_pool_method(
             http_pools().write().unwrap().remove(&id);
             Ok(Value::Bool(true))
         }
-        other => Err(RuntimeError::new(format!("Unknown HttpClientPool method '{}'", other)).at(span)),
+        other => {
+            Err(RuntimeError::new(format!("Unknown HttpClientPool method '{}'", other)).at(span))
+        }
     }
 }
 
@@ -8190,11 +8275,17 @@ pub fn eval_h2_conn_method(
             }
             let sid = match args[0] {
                 Value::Int(n) if n >= 0 => n as u32,
-                _ => return Err(RuntimeError::new("stream_id must be non-negative int".into()).at(span)),
+                _ => {
+                    return Err(
+                        RuntimeError::new("stream_id must be non-negative int".into()).at(span),
+                    );
+                }
             };
             let inc = match args[1] {
                 Value::Int(n) if n > 0 => n as u32,
-                _ => return Err(RuntimeError::new("increment must be positive int".into()).at(span)),
+                _ => {
+                    return Err(RuntimeError::new("increment must be positive int".into()).at(span));
+                }
             };
             conn.window_update(sid, inc)
                 .map_err(|e| RuntimeError::new(e).at(span))?;
@@ -8209,7 +8300,9 @@ pub fn eval_h2_conn_method(
             }
             let sid = match args[0] {
                 Value::Int(n) if n > 0 => n as u32,
-                _ => return Err(RuntimeError::new("stream_id must be positive int".into()).at(span)),
+                _ => {
+                    return Err(RuntimeError::new("stream_id must be positive int".into()).at(span));
+                }
             };
             let code = match args.get(1) {
                 Some(Value::Int(c)) if *c >= 0 => *c as u32,
@@ -8234,7 +8327,9 @@ pub fn eval_h2_conn_method(
             h2_conns().write().unwrap().remove(&id);
             Ok(Value::Bool(true))
         }
-        other => Err(RuntimeError::new(format!("Unknown H2Connection method '{}'", other)).at(span)),
+        other => {
+            Err(RuntimeError::new(format!("Unknown H2Connection method '{}'", other)).at(span))
+        }
     }
 }
 
@@ -8306,10 +8401,9 @@ pub fn eval_h3_server_method(
         }
         "listen" | "start" | "serve" => {
             if args.is_empty() {
-                return Err(RuntimeError::new(
-                    "h3_server.listen() expects addr_or_port".into(),
-                )
-                .at(span));
+                return Err(
+                    RuntimeError::new("h3_server.listen() expects addr_or_port".into()).at(span),
+                );
             }
             let addr = parse_bind_addr_val(&args[0], span)?;
             let mut tls_cfg = None;
@@ -8430,7 +8524,11 @@ pub fn eval_h3_client_method(
 
 // --- Builtin Module Functions ---
 
-fn fn_create_server(_ev: &mut Evaluator, _args: Vec<Value>, _span: Span) -> Result<Value, RuntimeError> {
+fn fn_create_server(
+    _ev: &mut Evaluator,
+    _args: Vec<Value>,
+    _span: Span,
+) -> Result<Value, RuntimeError> {
     let id = next_handle_id();
     let srv = Arc::new(HttpServerHandle::new(id, ServerProtocol::Http1));
     http_servers().write().unwrap().insert(id, srv.clone());
@@ -8470,7 +8568,11 @@ fn fn_listen(ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, 
     Ok(make_http_server_value(&srv))
 }
 
-fn fn_create_pool(_ev: &mut Evaluator, args: Vec<Value>, _span: Span) -> Result<Value, RuntimeError> {
+fn fn_create_pool(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    _span: Span,
+) -> Result<Value, RuntimeError> {
     let id = next_handle_id();
     let mut pool = HttpClientPool::new(id);
     if let Some(Value::Map(m)) = args.first() {
@@ -8481,10 +8583,10 @@ fn fn_create_pool(_ev: &mut Evaluator, args: Vec<Value>, _span: Span) -> Result<
         if let Some(ca) = g.get("ca") {
             pool.ca_pem = Some(ca.to_display());
         }
-        if let Some(Value::Int(max_idle)) = g.get("max_idle") {
-            if *max_idle > 0 {
-                pool.max_idle_per_host = *max_idle as usize;
-            }
+        if let Some(Value::Int(max_idle)) = g.get("max_idle")
+            && *max_idle > 0
+        {
+            pool.max_idle_per_host = *max_idle as usize;
         }
     }
     let arc_pool = Arc::new(pool);
@@ -8497,8 +8599,7 @@ fn pool_shortcut_req(
     args: Vec<Value>,
     span: Span,
 ) -> Result<Value, RuntimeError> {
-    let (m, url, hdrs, body, retry, insecure) =
-        extract_request_opts(method_default, &args, span)?;
+    let (m, url, hdrs, body, retry, insecure) = extract_request_opts(method_default, &args, span)?;
     let resp = default_pool()
         .request(&m, &url, &hdrs, &body, retry, insecure)
         .map_err(|e| RuntimeError::new(e).at(span))?;
@@ -8536,10 +8637,9 @@ fn fn_request(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value
 
 fn fn_pipeline(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
     if args.len() < 2 {
-        return Err(RuntimeError::new(
-            "pipeline() expects (base_url, requests_array)".into(),
-        )
-        .at(span));
+        return Err(
+            RuntimeError::new("pipeline() expects (base_url, requests_array)".into()).at(span),
+        );
     }
     let base_url = args[0].to_display();
     let reqs = extract_batch_requests(&args[1], span)?;
@@ -8653,7 +8753,11 @@ fn shae_pairs_from_val(val: &Value, span: Span) -> Result<Vec<(String, String)>,
     Ok(pairs)
 }
 
-fn fn_hpack_encode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn fn_hpack_encode(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
         return Err(RuntimeError::new("hpack_encode() expects headers map/array".into()).at(span));
     }
@@ -8663,9 +8767,15 @@ fn fn_hpack_encode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(bytes_to_value(codec.encode(&pairs)))
 }
 
-fn fn_hpack_decode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn fn_hpack_decode(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
-        return Err(RuntimeError::new("hpack_decode() expects ByteBuffer or bytes".into()).at(span));
+        return Err(
+            RuntimeError::new("hpack_decode() expects ByteBuffer or bytes".into()).at(span),
+        );
     }
     let bytes = value_to_bytes(&args[0]).map_err(|e| RuntimeError::new(e).at(span))?;
     let mut codec = HpackCodec::default();
@@ -8679,7 +8789,11 @@ fn fn_hpack_decode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(Value::Map(Arc::new(RwLock::new(map))))
 }
 
-fn fn_h3_create_server(_ev: &mut Evaluator, _args: Vec<Value>, _span: Span) -> Result<Value, RuntimeError> {
+fn fn_h3_create_server(
+    _ev: &mut Evaluator,
+    _args: Vec<Value>,
+    _span: Span,
+) -> Result<Value, RuntimeError> {
     let id = next_handle_id();
     let slot = Arc::new(H3ServerSlot::new(id));
     h3_servers().write().unwrap().insert(id, slot.clone());
@@ -8705,8 +8819,12 @@ fn fn_h3_listen(ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Valu
         let g = m.read().unwrap();
         if let (Some(cert), Some(key)) = (g.get("cert"), g.get("key")) {
             tls_cfg = Some(
-                build_tls_server_config(&cert.to_display(), &key.to_display(), vec![b"h3".to_vec()])
-                    .map_err(|e| RuntimeError::new(e).at(span))?,
+                build_tls_server_config(
+                    &cert.to_display(),
+                    &key.to_display(),
+                    vec![b"h3".to_vec()],
+                )
+                .map_err(|e| RuntimeError::new(e).at(span))?,
             );
         }
     }
@@ -8789,20 +8907,32 @@ fn fn_h3_request(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Va
     h3_one_shot("GET", args, span)
 }
 
-fn fn_varint_encode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn fn_varint_encode(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let Some(Value::Int(n)) = args.first() else {
         return Err(RuntimeError::new("varint_encode() expects non-negative int".into()).at(span));
     };
     if *n < 0 {
-        return Err(RuntimeError::new("varint_encode() cannot encode negative int".into()).at(span));
+        return Err(
+            RuntimeError::new("varint_encode() cannot encode negative int".into()).at(span),
+        );
     }
     let bytes = varint_encode(*n as u64).map_err(|e| RuntimeError::new(e).at(span))?;
     Ok(bytes_to_value(bytes))
 }
 
-fn fn_varint_decode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn fn_varint_decode(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
-        return Err(RuntimeError::new("varint_decode() expects ByteBuffer or bytes".into()).at(span));
+        return Err(
+            RuntimeError::new("varint_decode() expects ByteBuffer or bytes".into()).at(span),
+        );
     }
     let bytes = value_to_bytes(&args[0]).map_err(|e| RuntimeError::new(e).at(span))?;
     let (val, len) = varint_decode(&bytes).map_err(|e| RuntimeError::new(e).at(span))?;
@@ -8812,7 +8942,11 @@ fn fn_varint_decode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result
     Ok(Value::Map(Arc::new(RwLock::new(m))))
 }
 
-fn fn_qpack_encode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn fn_qpack_encode(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
         return Err(RuntimeError::new("qpack_encode() expects headers map/array".into()).at(span));
     }
@@ -8821,9 +8955,15 @@ fn fn_qpack_encode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(bytes_to_value(qpack_encode_headers(&pairs, use_huff)))
 }
 
-fn fn_qpack_decode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn fn_qpack_decode(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
-        return Err(RuntimeError::new("qpack_decode() expects ByteBuffer or bytes".into()).at(span));
+        return Err(
+            RuntimeError::new("qpack_decode() expects ByteBuffer or bytes".into()).at(span),
+        );
     }
     let bytes = value_to_bytes(&args[0]).map_err(|e| RuntimeError::new(e).at(span))?;
     let pairs = qpack_decode_headers(&bytes).map_err(|e| RuntimeError::new(e).at(span))?;
@@ -8979,7 +9119,10 @@ mod tests {
 
         // 6. Outbound CRLF injection rejected
         let mut h = IndexMap::new();
-        h.insert("x-bad".to_string(), vec!["val\r\nInjected: yes".to_string()]);
+        h.insert(
+            "x-bad".to_string(),
+            vec!["val\r\nInjected: yes".to_string()],
+        );
         assert!(serialize_h1_request("GET", "/", "localhost", &h, &[], true).is_err());
     }
 
@@ -8994,7 +9137,10 @@ mod tests {
         let mut bs = BufStream::new(MemStream::new(raw.as_bytes()));
         let r1 = parse_h1_request(&mut bs, H1Limits::default(), false).unwrap();
         assert_eq!(r1.body, b"hello world");
-        assert_eq!(r1.trailers.get("x-checksum").unwrap(), &vec!["42".to_string()]);
+        assert_eq!(
+            r1.trailers.get("x-checksum").unwrap(),
+            &vec!["42".to_string()]
+        );
         assert!(r1.keep_alive);
 
         let r2 = parse_h1_request(&mut bs, H1Limits::default(), false).unwrap();
@@ -9017,7 +9163,10 @@ mod tests {
         let r1 = parse_h1_response(&mut bs, "HEAD", H1Limits::default()).unwrap();
         assert_eq!(r1.status, 200);
         assert!(r1.body.is_empty());
-        assert_eq!(r1.headers.get("set-cookie").unwrap(), &vec!["a=1".to_string(), "b=2".to_string()]);
+        assert_eq!(
+            r1.headers.get("set-cookie").unwrap(),
+            &vec!["a=1".to_string(), "b=2".to_string()]
+        );
 
         let r2 = parse_h1_response(&mut bs, "GET", H1Limits::default()).unwrap();
         assert_eq!(r2.status, 204);
@@ -9031,7 +9180,11 @@ mod tests {
             .iter()
             .map(|&(_, len)| 1u64 << (30 - len as u32))
             .sum();
-        assert_eq!(kraft_sum, 1u64 << 30, "Huffman table must satisfy Kraft equality");
+        assert_eq!(
+            kraft_sum,
+            1u64 << 30,
+            "Huffman table must satisfy Kraft equality"
+        );
         assert!(!huff_trie().is_empty());
 
         // RFC 7541 C.1.1 / C.1.2 / C.1.3 integers
@@ -9046,7 +9199,10 @@ mod tests {
         assert_eq!(buf, vec![0x2a]);
 
         let mut pos = 0;
-        assert_eq!(hpack_decode_int(&[0x1f, 0x9a, 0x0a], &mut pos, 5).unwrap(), 1337);
+        assert_eq!(
+            hpack_decode_int(&[0x1f, 0x9a, 0x0a], &mut pos, 5).unwrap(),
+            1337
+        );
 
         // RFC 7541 C.4.1 Request Examples with Huffman Coding
         let mut enc = HpackCodec::new(4096, true);
@@ -9074,10 +9230,7 @@ mod tests {
             ("cache-control".into(), "no-cache".into()),
         ];
         let wire2 = enc.encode(&req2);
-        assert_eq!(
-            wire2,
-            hex_decode("8286 84be 5886 a8eb 1064 9cbf")
-        );
+        assert_eq!(wire2, hex_decode("8286 84be 5886 a8eb 1064 9cbf"));
         assert_eq!(dec.decode(&wire2).unwrap(), req2);
     }
 
@@ -9108,26 +9261,40 @@ mod tests {
         // Dynamic table size update AFTER header representation -> CompressionError
         assert!(matches!(
             dec.decode(&[0x82, 0x20]),
-            Err(H2Error { code: H2ErrorCode::CompressionError, .. })
+            Err(H2Error {
+                code: H2ErrorCode::CompressionError,
+                ..
+            })
         ));
 
         // Dynamic table size update > protocol_max_size -> CompressionError
         assert!(matches!(
             dec.decode(&[0x3f, 0xe1, 0x07]),
-            Err(H2Error { code: H2ErrorCode::CompressionError, .. })
+            Err(H2Error {
+                code: H2ErrorCode::CompressionError,
+                ..
+            })
         ));
 
         // Invalid Huffman EOS padding (0x00 instead of 1-bits)
         assert!(matches!(
             hpack_huffman_decode(&[0x00]),
-            Err(H2Error { code: H2ErrorCode::CompressionError, .. })
+            Err(H2Error {
+                code: H2ErrorCode::CompressionError,
+                ..
+            })
         ));
     }
 
     #[test]
     fn test_h2_frames_and_continuation_state_machine() {
         let frames = vec![
-            H2Frame::Data { stream_id: 1, end_stream: false, data: b"abc".to_vec(), pad_len: 4 },
+            H2Frame::Data {
+                stream_id: 1,
+                end_stream: false,
+                data: b"abc".to_vec(),
+                pad_len: 4,
+            },
             H2Frame::Headers {
                 stream_id: 1,
                 end_stream: false,
@@ -9136,15 +9303,49 @@ mod tests {
                 header_block: b"part1".to_vec(),
                 pad_len: 2,
             },
-            H2Frame::Continuation { stream_id: 1, end_headers: true, header_block: b"part2".to_vec() },
-            H2Frame::Priority { stream_id: 3, exclusive: false, stream_dep: 1, weight: 10 },
-            H2Frame::RstStream { stream_id: 3, error_code: 0x8 },
-            H2Frame::Settings { ack: false, params: vec![(0x4, 65535), (0x5, 16384)] },
-            H2Frame::Settings { ack: true, params: vec![] },
-            H2Frame::PushPromise { stream_id: 1, end_headers: true, promised_stream_id: 2, header_block: b"pp".to_vec(), pad_len: 1 },
-            H2Frame::Ping { ack: true, opaque: *b"12345678" },
-            H2Frame::Goaway { last_stream_id: 1, error_code: 0, debug_data: b"bye".to_vec() },
-            H2Frame::WindowUpdate { stream_id: 0, increment: 32768 },
+            H2Frame::Continuation {
+                stream_id: 1,
+                end_headers: true,
+                header_block: b"part2".to_vec(),
+            },
+            H2Frame::Priority {
+                stream_id: 3,
+                exclusive: false,
+                stream_dep: 1,
+                weight: 10,
+            },
+            H2Frame::RstStream {
+                stream_id: 3,
+                error_code: 0x8,
+            },
+            H2Frame::Settings {
+                ack: false,
+                params: vec![(0x4, 65535), (0x5, 16384)],
+            },
+            H2Frame::Settings {
+                ack: true,
+                params: vec![],
+            },
+            H2Frame::PushPromise {
+                stream_id: 1,
+                end_headers: true,
+                promised_stream_id: 2,
+                header_block: b"pp".to_vec(),
+                pad_len: 1,
+            },
+            H2Frame::Ping {
+                ack: true,
+                opaque: *b"12345678",
+            },
+            H2Frame::Goaway {
+                last_stream_id: 1,
+                error_code: 0,
+                debug_data: b"bye".to_vec(),
+            },
+            H2Frame::WindowUpdate {
+                stream_id: 0,
+                increment: 32768,
+            },
         ];
 
         for f in &frames {
@@ -9157,31 +9358,54 @@ mod tests {
         }
 
         // Adversarial: WINDOW_UPDATE with 0 increment -> PROTOCOL_ERROR
-        let zero_wu = H2FrameHeader { length: 4, frame_type: 0x8, flags: 0, stream_id: 0 };
+        let zero_wu = H2FrameHeader {
+            length: 4,
+            frame_type: 0x8,
+            flags: 0,
+            stream_id: 0,
+        };
         assert_eq!(
-            H2Frame::decode(zero_wu, &[0, 0, 0, 0], 16384).unwrap_err().code,
+            H2Frame::decode(zero_wu, &[0, 0, 0, 0], 16384)
+                .unwrap_err()
+                .code,
             H2ErrorCode::ProtocolError
         );
 
         // Adversarial: DATA padding >= payload length -> PROTOCOL_ERROR
-        let bad_pad = H2FrameHeader { length: 3, frame_type: 0x0, flags: H2_FLAG_PADDED, stream_id: 1 };
+        let bad_pad = H2FrameHeader {
+            length: 3,
+            frame_type: 0x0,
+            flags: H2_FLAG_PADDED,
+            stream_id: 1,
+        };
         assert_eq!(
-            H2Frame::decode(bad_pad, &[3, 0, 0], 16384).unwrap_err().code,
+            H2Frame::decode(bad_pad, &[3, 0, 0], 16384)
+                .unwrap_err()
+                .code,
             H2ErrorCode::ProtocolError
         );
 
         // Adversarial: interleaved non-CONTINUATION during CONTINUATION -> PROTOCOL_ERROR
         let mut asm = H2ContinuationAssembler::default();
-        assert!(asm.process_frame(H2Frame::Headers {
-            stream_id: 1,
-            end_stream: false,
-            end_headers: false,
-            priority: None,
-            header_block: b"a".to_vec(),
-            pad_len: 0,
-        }).unwrap().is_none());
+        assert!(
+            asm.process_frame(H2Frame::Headers {
+                stream_id: 1,
+                end_stream: false,
+                end_headers: false,
+                priority: None,
+                header_block: b"a".to_vec(),
+                pad_len: 0,
+            })
+            .unwrap()
+            .is_none()
+        );
         assert_eq!(
-            asm.process_frame(H2Frame::Ping { ack: false, opaque: [0; 8] }).unwrap_err().code,
+            asm.process_frame(H2Frame::Ping {
+                ack: false,
+                opaque: [0; 8]
+            })
+            .unwrap_err()
+            .code,
             H2ErrorCode::ProtocolError
         );
     }
@@ -9192,7 +9416,10 @@ mod tests {
         assert_eq!(varint_decode(&hex_decode("25")).unwrap(), (37, 1));
         assert_eq!(varint_decode(&hex_decode("4025")).unwrap(), (37, 2));
         assert_eq!(varint_decode(&hex_decode("7bbd")).unwrap(), (15293, 2));
-        assert_eq!(varint_decode(&hex_decode("9d7f3e7d")).unwrap(), (494878333, 4));
+        assert_eq!(
+            varint_decode(&hex_decode("9d7f3e7d")).unwrap(),
+            (494878333, 4)
+        );
         assert_eq!(
             varint_decode(&hex_decode("c2197c5eff14e88c")).unwrap(),
             (151288809941952652, 8)
@@ -9217,7 +9444,10 @@ mod tests {
         let cipher = QuicCipher::Ring(c_init);
         let frames = vec![
             QuicFrame::Ping,
-            QuicFrame::Crypto { offset: 0, data: b"hello-quic".to_vec() },
+            QuicFrame::Crypto {
+                offset: 0,
+                data: b"hello-quic".to_vec(),
+            },
         ];
         let mut pkt = seal_quic_packet(
             QuicPacketType::Initial,
@@ -9234,7 +9464,12 @@ mod tests {
         assert_eq!(pkt.len(), 1200);
         let (opened, _) = open_quic_packet(&pkt, 4, -1, &cipher).unwrap();
         assert_eq!(opened.pn, 2);
-        assert!(opened.frames.iter().any(|f| matches!(f, QuicFrame::Crypto { data, .. } if data == b"hello-quic")));
+        assert!(
+            opened
+                .frames
+                .iter()
+                .any(|f| matches!(f, QuicFrame::Crypto { data, .. } if data == b"hello-quic"))
+        );
 
         // Single bit flip in ciphertext must fail AEAD authentication
         let last = pkt.len() - 5;
@@ -9246,14 +9481,44 @@ mod tests {
     fn test_quic_frames_qpack_and_h3_frames() {
         let qframes = vec![
             QuicFrame::Ping,
-            QuicFrame::Ack { largest: 10, delay: 5, first_range: 2, ranges: vec![(1, 3)], ecn: Some((1, 2, 3)) },
-            QuicFrame::ResetStream { stream_id: 4, error_code: 0x100, final_size: 42 },
-            QuicFrame::StopSending { stream_id: 4, error_code: 0x100 },
-            QuicFrame::Crypto { offset: 0, data: b"hs".to_vec() },
-            QuicFrame::Stream { stream_id: 0, offset: Some(12), fin: true, has_len: true, data: b"payload".to_vec() },
+            QuicFrame::Ack {
+                largest: 10,
+                delay: 5,
+                first_range: 2,
+                ranges: vec![(1, 3)],
+                ecn: Some((1, 2, 3)),
+            },
+            QuicFrame::ResetStream {
+                stream_id: 4,
+                error_code: 0x100,
+                final_size: 42,
+            },
+            QuicFrame::StopSending {
+                stream_id: 4,
+                error_code: 0x100,
+            },
+            QuicFrame::Crypto {
+                offset: 0,
+                data: b"hs".to_vec(),
+            },
+            QuicFrame::Stream {
+                stream_id: 0,
+                offset: Some(12),
+                fin: true,
+                has_len: true,
+                data: b"payload".to_vec(),
+            },
             QuicFrame::MaxData { max_data: 65536 },
-            QuicFrame::MaxStreamData { stream_id: 0, max_stream_data: 16384 },
-            QuicFrame::ConnectionClose { is_app: false, error_code: 0x0a, frame_type: Some(0x06), reason: "done".into() },
+            QuicFrame::MaxStreamData {
+                stream_id: 0,
+                max_stream_data: 16384,
+            },
+            QuicFrame::ConnectionClose {
+                is_app: false,
+                error_code: 0x0a,
+                frame_type: Some(0x06),
+                reason: "done".into(),
+            },
         ];
         let mut raw = Vec::new();
         for f in &qframes {
@@ -9280,7 +9545,10 @@ mod tests {
             H3Frame::Headers(qencoded),
             H3Frame::Data(b"{\"ok\":true}".to_vec()),
             H3Frame::CancelPush(7),
-            H3Frame::PushPromise { push_id: 2, encoded_field_section: vec![0, 0] },
+            H3Frame::PushPromise {
+                push_id: 2,
+                encoded_field_section: vec![0, 0],
+            },
             H3Frame::MaxPushId(8),
             H3Frame::Goaway(4),
         ];
@@ -9297,8 +9565,10 @@ mod tests {
         assert!(reasm.push(1u64 << 50, b"x", true).is_err());
         assert!(reasm.take_if_complete().is_none());
 
-        let mut reasm2 = H3StreamReassembler::default();
-        reasm2.fin_offset = Some(1u64 << 50);
+        let mut reasm2 = H3StreamReassembler {
+            fin_offset: Some(1u64 << 50),
+            ..H3StreamReassembler::default()
+        };
         assert!(reasm2.take_if_complete().is_none());
     }
 
@@ -9350,7 +9620,9 @@ mod tests {
 
     #[test]
     fn test_qpack_h3_and_reconstruct_pn_overflow_guards() {
-        let bad_qpack = [0x00, 0x00, 0x27, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f];
+        let bad_qpack = [
+            0x00, 0x00, 0x27, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f,
+        ];
         assert!(qpack_decode_headers(&bad_qpack).is_err());
 
         let bad_h3 = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];

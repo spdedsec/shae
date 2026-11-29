@@ -59,7 +59,7 @@ pub fn codepoints(s: &str) -> Vec<i64> {
 pub fn from_codepoints(cps: &[i64]) -> Result<String, String> {
     let mut out = String::with_capacity(cps.len());
     for &cp in cps {
-        if cp < 0 || cp > 0x10FFFF {
+        if !(0..=0x10FFFF).contains(&cp) {
             return Err(format!(
                 "Unicode codepoint {:#x} out of valid range (0..0x10FFFF)",
                 cp

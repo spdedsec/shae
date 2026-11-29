@@ -22,7 +22,11 @@ fn test_consistent_hash_ring_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "consistent hash ring script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "consistent hash ring script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -55,5 +59,9 @@ fn test_zero_downtime_actor_migration_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "zero downtime actor migration script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "zero downtime actor migration script failed: {:?}",
+        res.err()
+    );
 }

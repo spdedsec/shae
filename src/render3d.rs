@@ -36,7 +36,12 @@ fn val_to_f64(v: &Value) -> Option<f64> {
 
 fn to_f64(v: &Value, fn_name: &str, span: Span) -> Result<f64, RuntimeError> {
     val_to_f64(v).ok_or_else(|| {
-        RuntimeError::new(format!("{}: expected number, got {}", fn_name, v.type_name())).at(span)
+        RuntimeError::new(format!(
+            "{}: expected number, got {}",
+            fn_name,
+            v.type_name()
+        ))
+        .at(span)
     })
 }
 
@@ -45,7 +50,12 @@ fn to_usize(v: &Value, fn_name: &str, span: Span) -> Result<usize, RuntimeError>
         Value::Int(i) if *i >= 0 => Ok(*i as usize),
         Value::Float(f) if *f >= 0.0 => Ok(*f as usize),
         Value::Number(f) if *f >= 0.0 => Ok(*f as usize),
-        _ => Err(RuntimeError::new(format!("{}: expected non-negative integer, got {}", fn_name, v.type_name())).at(span)),
+        _ => Err(RuntimeError::new(format!(
+            "{}: expected non-negative integer, got {}",
+            fn_name,
+            v.type_name()
+        ))
+        .at(span)),
     }
 }
 
@@ -114,7 +124,12 @@ impl Vertex3D {
                 };
                 Ok(Self::new(pos, normal, uv, color))
             }
-            _ => Err(RuntimeError::new(format!("{}: expected Vertex3D map, got {}", fn_name, v.type_name())).at(span)),
+            _ => Err(RuntimeError::new(format!(
+                "{}: expected Vertex3D map, got {}",
+                fn_name,
+                v.type_name()
+            ))
+            .at(span)),
         }
     }
 }
@@ -165,7 +180,7 @@ impl Mesh3D {
             }
         }
 
-        for (v, n) in self.vertices.iter_mut().zip(normals.into_iter()) {
+        for (v, n) in self.vertices.iter_mut().zip(normals) {
             let len = n.length();
             if len > 1e-9 {
                 v.normal = n.div_scalar(len);
@@ -186,8 +201,14 @@ impl Mesh3D {
             "indices".to_string(),
             Value::Array(Arc::new(RwLock::new(idx_val))),
         );
-        map.insert("vertex_count".to_string(), Value::Int(self.vertex_count() as i64));
-        map.insert("triangle_count".to_string(), Value::Int(self.triangle_count() as i64));
+        map.insert(
+            "vertex_count".to_string(),
+            Value::Int(self.vertex_count() as i64),
+        );
+        map.insert(
+            "triangle_count".to_string(),
+            Value::Int(self.triangle_count() as i64),
+        );
         Value::Map(Arc::new(RwLock::new(map)))
     }
 
@@ -224,8 +245,19 @@ impl Mesh3D {
                 };
                 Ok(Self { vertices, indices })
             }
-            _ => Err(RuntimeError::new(format!("{}: expected Mesh3D map, got {}", fn_name, v.type_name())).at(span)),
+            _ => Err(RuntimeError::new(format!(
+                "{}: expected Mesh3D map, got {}",
+                fn_name,
+                v.type_name()
+            ))
+            .at(span)),
         }
+    }
+}
+
+impl Default for Mesh3D {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -237,40 +269,71 @@ pub fn create_cube(size: f64) -> Mesh3D {
     let h = size * 0.5;
     let color = 0xFFFFFFFF;
 
-    let raw_faces: [([Vec3; 4], Vec3, [(f64, f64); 4]); 6] = [
+    type CubeFaceDef = ([Vec3; 4], Vec3, [(f64, f64); 4]);
+    let raw_faces: [CubeFaceDef; 6] = [
         // Front (Z+)
         (
-            [Vec3::new(-h, -h, h), Vec3::new(h, -h, h), Vec3::new(h, h, h), Vec3::new(-h, h, h)],
+            [
+                Vec3::new(-h, -h, h),
+                Vec3::new(h, -h, h),
+                Vec3::new(h, h, h),
+                Vec3::new(-h, h, h),
+            ],
             Vec3::BACK,
             [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ),
         // Back (Z-)
         (
-            [Vec3::new(h, -h, -h), Vec3::new(-h, -h, -h), Vec3::new(-h, h, -h), Vec3::new(h, h, -h)],
+            [
+                Vec3::new(h, -h, -h),
+                Vec3::new(-h, -h, -h),
+                Vec3::new(-h, h, -h),
+                Vec3::new(h, h, -h),
+            ],
             Vec3::FORWARD,
             [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ),
         // Left (X-)
         (
-            [Vec3::new(-h, -h, -h), Vec3::new(-h, -h, h), Vec3::new(-h, h, h), Vec3::new(-h, h, -h)],
+            [
+                Vec3::new(-h, -h, -h),
+                Vec3::new(-h, -h, h),
+                Vec3::new(-h, h, h),
+                Vec3::new(-h, h, -h),
+            ],
             Vec3::LEFT,
             [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ),
         // Right (X+)
         (
-            [Vec3::new(h, -h, h), Vec3::new(h, -h, -h), Vec3::new(h, h, -h), Vec3::new(h, h, h)],
+            [
+                Vec3::new(h, -h, h),
+                Vec3::new(h, -h, -h),
+                Vec3::new(h, h, -h),
+                Vec3::new(h, h, h),
+            ],
             Vec3::RIGHT,
             [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ),
         // Top (Y+)
         (
-            [Vec3::new(-h, h, h), Vec3::new(h, h, h), Vec3::new(h, h, -h), Vec3::new(-h, h, -h)],
+            [
+                Vec3::new(-h, h, h),
+                Vec3::new(h, h, h),
+                Vec3::new(h, h, -h),
+                Vec3::new(-h, h, -h),
+            ],
             Vec3::UP,
             [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ),
         // Bottom (Y-)
         (
-            [Vec3::new(-h, -h, -h), Vec3::new(h, -h, -h), Vec3::new(h, -h, h), Vec3::new(-h, -h, h)],
+            [
+                Vec3::new(-h, -h, -h),
+                Vec3::new(h, -h, -h),
+                Vec3::new(h, -h, h),
+                Vec3::new(-h, -h, h),
+            ],
             Vec3::DOWN,
             [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ),
@@ -373,8 +436,18 @@ pub fn create_cylinder(radius: f64, height: f64, segments: usize) -> Mesh3D {
         let z = theta.sin();
         let normal = Vec3::new(x, 0.0, z);
 
-        vertices.push(Vertex3D::new(Vec3::new(x * radius, -hh, z * radius), normal, (u, 0.0), color));
-        vertices.push(Vertex3D::new(Vec3::new(x * radius, hh, z * radius), normal, (u, 1.0), color));
+        vertices.push(Vertex3D::new(
+            Vec3::new(x * radius, -hh, z * radius),
+            normal,
+            (u, 0.0),
+            color,
+        ));
+        vertices.push(Vertex3D::new(
+            Vec3::new(x * radius, hh, z * radius),
+            normal,
+            (u, 1.0),
+            color,
+        ));
     }
 
     for i in 0..segments {
@@ -437,41 +510,62 @@ pub fn parse_obj(content: &str) -> Result<Mesh3D, String> {
                 let mut face_verts = Vec::new();
                 for token in parts {
                     let comps: Vec<&str> = token.split('/').collect();
-                    let v_idx: Option<usize> = comps.first().and_then(|s| s.parse::<isize>().ok()).map(|idx| {
-                        if idx < 0 {
-                            (raw_positions.len() as isize + idx) as usize
-                        } else {
-                            (idx - 1) as usize
-                        }
-                    });
+                    let v_idx: Option<usize> = comps
+                        .first()
+                        .and_then(|s| s.parse::<isize>().ok())
+                        .map(|idx| {
+                            if idx < 0 {
+                                (raw_positions.len() as isize + idx) as usize
+                            } else {
+                                (idx - 1) as usize
+                            }
+                        });
 
-                    let vt_idx: Option<usize> = comps.get(1).and_then(|s| {
-                        if s.is_empty() { None } else { s.parse::<isize>().ok() }
-                    }).map(|idx| {
-                        if idx < 0 {
-                            (raw_uvs.len() as isize + idx) as usize
-                        } else {
-                            (idx - 1) as usize
-                        }
-                    });
+                    let vt_idx: Option<usize> = comps
+                        .get(1)
+                        .and_then(|s| {
+                            if s.is_empty() {
+                                None
+                            } else {
+                                s.parse::<isize>().ok()
+                            }
+                        })
+                        .map(|idx| {
+                            if idx < 0 {
+                                (raw_uvs.len() as isize + idx) as usize
+                            } else {
+                                (idx - 1) as usize
+                            }
+                        });
 
-                    let vn_idx: Option<usize> = comps.get(2).and_then(|s| {
-                        if s.is_empty() { None } else { s.parse::<isize>().ok() }
-                    }).map(|idx| {
-                        if idx < 0 {
-                            (raw_normals.len() as isize + idx) as usize
-                        } else {
-                            (idx - 1) as usize
-                        }
-                    });
+                    let vn_idx: Option<usize> = comps
+                        .get(2)
+                        .and_then(|s| {
+                            if s.is_empty() {
+                                None
+                            } else {
+                                s.parse::<isize>().ok()
+                            }
+                        })
+                        .map(|idx| {
+                            if idx < 0 {
+                                (raw_normals.len() as isize + idx) as usize
+                            } else {
+                                (idx - 1) as usize
+                            }
+                        });
 
-                    if let Some(vi) = v_idx {
-                        if vi < raw_positions.len() {
-                            let pos = raw_positions[vi];
-                            let normal = vn_idx.and_then(|i| raw_normals.get(i).copied()).unwrap_or(Vec3::UP);
-                            let uv = vt_idx.and_then(|i| raw_uvs.get(i).copied()).unwrap_or((0.0, 0.0));
-                            face_verts.push(Vertex3D::new(pos, normal, uv, 0xFFFFFFFF));
-                        }
+                    if let Some(vi) = v_idx
+                        && vi < raw_positions.len()
+                    {
+                        let pos = raw_positions[vi];
+                        let normal = vn_idx
+                            .and_then(|i| raw_normals.get(i).copied())
+                            .unwrap_or(Vec3::UP);
+                        let uv = vt_idx
+                            .and_then(|i| raw_uvs.get(i).copied())
+                            .unwrap_or((0.0, 0.0));
+                        face_verts.push(Vertex3D::new(pos, normal, uv, 0xFFFFFFFF));
                     }
                 }
 
@@ -566,6 +660,7 @@ impl Rasterizer3D {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_line(&mut self, x0: i64, y0: i64, z0: f64, x1: i64, y1: i64, z1: f64, color: u32) {
         let mut x = x0;
         let mut y = y0;
@@ -575,7 +670,9 @@ impl Rasterizer3D {
         let sy = if y0 < y1 { 1 } else { -1 };
         let mut err = dx + dy;
 
-        let total_dist = ((x1 - x0).pow(2) as f64 + (y1 - y0).pow(2) as f64).sqrt().max(1.0);
+        let total_dist = ((x1 - x0).pow(2) as f64 + (y1 - y0).pow(2) as f64)
+            .sqrt()
+            .max(1.0);
 
         loop {
             if x >= 0 && x < self.width as i64 && y >= 0 && y < self.height as i64 {
@@ -602,6 +699,7 @@ impl Rasterizer3D {
     }
 
     /// Rasterizes a single 3D triangle transformed through MVP matrix with lighting.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_triangle(
         &mut self,
         v0: &Vertex3D,
@@ -649,9 +747,33 @@ impl Rasterizer3D {
 
         if self.wireframe {
             let col = base_color.unwrap_or(v0.color);
-            self.draw_line(s0_x as i64, s0_y as i64, ndc0.z, s1_x as i64, s1_y as i64, ndc1.z, col);
-            self.draw_line(s1_x as i64, s1_y as i64, ndc1.z, s2_x as i64, s2_y as i64, ndc2.z, col);
-            self.draw_line(s2_x as i64, s2_y as i64, ndc2.z, s0_x as i64, s0_y as i64, ndc0.z, col);
+            self.draw_line(
+                s0_x as i64,
+                s0_y as i64,
+                ndc0.z,
+                s1_x as i64,
+                s1_y as i64,
+                ndc1.z,
+                col,
+            );
+            self.draw_line(
+                s1_x as i64,
+                s1_y as i64,
+                ndc1.z,
+                s2_x as i64,
+                s2_y as i64,
+                ndc2.z,
+                col,
+            );
+            self.draw_line(
+                s2_x as i64,
+                s2_y as i64,
+                ndc2.z,
+                s0_x as i64,
+                s0_y as i64,
+                ndc0.z,
+                col,
+            );
             return;
         }
 
@@ -659,10 +781,18 @@ impl Rasterizer3D {
         let n1 = model.transform_vector(&v1.normal).normalize();
         let n2 = model.transform_vector(&v2.normal).normalize();
 
-        let min_x = (s0_x.min(s1_x).min(s2_x).floor() as i64).max(0).min(self.width as i64 - 1) as usize;
-        let max_x = (s0_x.max(s1_x).max(s2_x).ceil() as i64).max(0).min(self.width as i64 - 1) as usize;
-        let min_y = (s0_y.min(s1_y).min(s2_y).floor() as i64).max(0).min(self.height as i64 - 1) as usize;
-        let max_y = (s0_y.max(s1_y).max(s2_y).ceil() as i64).max(0).min(self.height as i64 - 1) as usize;
+        let min_x = (s0_x.min(s1_x).min(s2_x).floor() as i64)
+            .max(0)
+            .min(self.width as i64 - 1) as usize;
+        let max_x = (s0_x.max(s1_x).max(s2_x).ceil() as i64)
+            .max(0)
+            .min(self.width as i64 - 1) as usize;
+        let min_y = (s0_y.min(s1_y).min(s2_y).floor() as i64)
+            .max(0)
+            .min(self.height as i64 - 1) as usize;
+        let max_y = (s0_y.max(s1_y).max(s2_y).ceil() as i64)
+            .max(0)
+            .min(self.height as i64 - 1) as usize;
 
         let inv_area = 1.0 / area;
         let inv_w0 = 1.0 / w0;
@@ -692,7 +822,8 @@ impl Rasterizer3D {
                             (w_a * n0.x * inv_w0 + w_b * n1.x * inv_w1 + w_c * n2.x * inv_w2) * z,
                             (w_a * n0.y * inv_w0 + w_b * n1.y * inv_w1 + w_c * n2.y * inv_w2) * z,
                             (w_a * n0.z * inv_w0 + w_b * n1.z * inv_w1 + w_c * n2.z * inv_w2) * z,
-                        ).normalize();
+                        )
+                        .normalize();
 
                         let raw_color = base_color.unwrap_or(v0.color);
                         let (r, g, b, a) = unpack_rgba(raw_color);
@@ -835,16 +966,23 @@ pub fn build_gui3d_module() -> Value {
     ];
 
     for (name, func) in entries {
-        map.insert(name.to_string(), Value::Builtin {
-            name: format!("gui3d.{}", name),
-            func,
-        });
+        map.insert(
+            name.to_string(),
+            Value::Builtin {
+                name: format!("gui3d.{}", name),
+                func,
+            },
+        );
     }
 
     Value::Map(Arc::new(RwLock::new(map)))
 }
 
-fn gui3d_rasterizer(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_rasterizer(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.rasterizer", 2, &args, span)?;
     let width = to_usize(&args[0], "gui3d.rasterizer width", span)?;
     let height = to_usize(&args[1], "gui3d.rasterizer height", span)?;
@@ -862,7 +1000,9 @@ fn gui3d_rasterizer(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Resu
 
 fn gui3d_clear(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
     if args.is_empty() {
-        return Err(RuntimeError::new("gui3d.clear requires at least (id, color)".to_string()).at(span));
+        return Err(
+            RuntimeError::new("gui3d.clear requires at least (id, color)".to_string()).at(span),
+        );
     }
     let id = to_usize(&args[0], "gui3d.clear id", span)?;
     let color = if args.len() > 1 {
@@ -888,7 +1028,11 @@ fn gui3d_clear(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Va
     }
 }
 
-fn gui3d_clear_color(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_clear_color(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.clear_color", 2, &args, span)?;
     let id = to_usize(&args[0], "gui3d.clear_color id", span)?;
     let color = match &args[1] {
@@ -905,7 +1049,11 @@ fn gui3d_clear_color(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Res
     }
 }
 
-fn gui3d_clear_depth(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_clear_depth(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.clear_depth", 2, &args, span)?;
     let id = to_usize(&args[0], "gui3d.clear_depth id", span)?;
     let depth = to_f64(&args[1], "gui3d.clear_depth depth", span)?;
@@ -919,7 +1067,11 @@ fn gui3d_clear_depth(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Res
     }
 }
 
-fn gui3d_get_pixel(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_get_pixel(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.get_pixel", 3, &args, span)?;
     let id = to_usize(&args[0], "gui3d.get_pixel id", span)?;
     let x = to_usize(&args[1], "gui3d.get_pixel x", span)?;
@@ -933,7 +1085,11 @@ fn gui3d_get_pixel(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     }
 }
 
-fn gui3d_get_depth(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_get_depth(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.get_depth", 3, &args, span)?;
     let id = to_usize(&args[0], "gui3d.get_depth id", span)?;
     let x = to_usize(&args[1], "gui3d.get_depth x", span)?;
@@ -947,7 +1103,11 @@ fn gui3d_get_depth(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     }
 }
 
-fn gui3d_set_pixel(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_set_pixel(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.set_pixel", 5, &args, span)?;
     let id = to_usize(&args[0], "gui3d.set_pixel id", span)?;
     let x = to_usize(&args[1], "gui3d.set_pixel x", span)?;
@@ -967,7 +1127,11 @@ fn gui3d_set_pixel(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     }
 }
 
-fn gui3d_set_cull(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_set_cull(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.set_cull", 2, &args, span)?;
     let id = to_usize(&args[0], "gui3d.set_cull id", span)?;
     let cull = match &args[1] {
@@ -984,7 +1148,11 @@ fn gui3d_set_cull(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result
     }
 }
 
-fn gui3d_set_wireframe(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_set_wireframe(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.set_wireframe", 2, &args, span)?;
     let id = to_usize(&args[0], "gui3d.set_wireframe id", span)?;
     let wire = match &args[1] {
@@ -1001,7 +1169,11 @@ fn gui3d_set_wireframe(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     }
 }
 
-fn gui3d_draw_triangle(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_draw_triangle(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.len() < 6 {
         return Err(RuntimeError::new("gui3d.draw_triangle: requires (id, v0, v1, v2, mvp, model, [light_dir, ambient, color])".to_string()).at(span));
     }
@@ -1013,7 +1185,11 @@ fn gui3d_draw_triangle(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     let model = Mat4::from_shae_value(&args[5], "gui3d.draw_triangle model", span)?;
 
     let light_dir = if args.len() > 6 && !matches!(&args[6], Value::Null) {
-        Some(Vec3::from_shae_value(&args[6], "gui3d.draw_triangle light_dir", span)?)
+        Some(Vec3::from_shae_value(
+            &args[6],
+            "gui3d.draw_triangle light_dir",
+            span,
+        )?)
     } else {
         None
     };
@@ -1042,9 +1218,17 @@ fn gui3d_draw_triangle(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     }
 }
 
-fn gui3d_draw_mesh(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_draw_mesh(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.len() < 4 {
-        return Err(RuntimeError::new("gui3d.draw_mesh requires (id, mesh, mvp, model, [light_dir, ambient, base_color])".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "gui3d.draw_mesh requires (id, mesh, mvp, model, [light_dir, ambient, base_color])"
+                .to_string(),
+        )
+        .at(span));
     }
     let id = to_usize(&args[0], "gui3d.draw_mesh id", span)?;
     let mesh = Mesh3D::from_shae_value(&args[1], "gui3d.draw_mesh mesh", span)?;
@@ -1052,7 +1236,11 @@ fn gui3d_draw_mesh(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     let model = Mat4::from_shae_value(&args[3], "gui3d.draw_mesh model", span)?;
 
     let light_dir = if args.len() > 4 && !matches!(&args[4], Value::Null) {
-        Some(Vec3::from_shae_value(&args[4], "gui3d.draw_mesh light_dir", span)?)
+        Some(Vec3::from_shae_value(
+            &args[4],
+            "gui3d.draw_mesh light_dir",
+            span,
+        )?)
     } else {
         None
     };
@@ -1081,7 +1269,11 @@ fn gui3d_draw_mesh(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     }
 }
 
-fn gui3d_render_to_window(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_render_to_window(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.render_to_window", 2, &args, span)?;
     let id = to_usize(&args[0], "gui3d.render_to_window id", span)?;
     let win_id = to_usize(&args[1], "gui3d.render_to_window win_id", span)?;
@@ -1092,11 +1284,19 @@ fn gui3d_render_to_window(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -
             .map(|_| Value::Bool(true))
             .map_err(|e| RuntimeError::new(format!("gui3d.render_to_window: {}", e)).at(span))
     } else {
-        Err(RuntimeError::new(format!("gui3d.render_to_window: rasterizer {} not found", id)).at(span))
+        Err(RuntimeError::new(format!(
+            "gui3d.render_to_window: rasterizer {} not found",
+            id
+        ))
+        .at(span))
     }
 }
 
-fn gui3d_to_image(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_to_image(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.to_image", 1, &args, span)?;
     let id = to_usize(&args[0], "gui3d.to_image id", span)?;
 
@@ -1119,7 +1319,11 @@ fn gui3d_cube(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Val
     Ok(create_cube(size).to_shae_value())
 }
 
-fn gui3d_sphere(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_sphere(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let radius = if !args.is_empty() {
         to_f64(&args[0], "gui3d.sphere radius", span)?
     } else {
@@ -1152,7 +1356,11 @@ fn gui3d_plane(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Va
     Ok(create_plane(width, depth).to_shae_value())
 }
 
-fn gui3d_cylinder(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_cylinder(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let radius = if !args.is_empty() {
         to_f64(&args[0], "gui3d.cylinder radius", span)?
     } else {
@@ -1171,31 +1379,49 @@ fn gui3d_cylinder(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result
     Ok(create_cylinder(radius, height, segments).to_shae_value())
 }
 
-fn gui3d_parse_obj(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_parse_obj(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.parse_obj", 1, &args, span)?;
     match &args[0] {
         Value::String(s) => parse_obj(s)
             .map(|m| m.to_shae_value())
             .map_err(|e| RuntimeError::new(format!("gui3d.parse_obj: {}", e)).at(span)),
-        _ => Err(RuntimeError::new("gui3d.parse_obj: expected string content".to_string()).at(span)),
+        _ => {
+            Err(RuntimeError::new("gui3d.parse_obj: expected string content".to_string()).at(span))
+        }
     }
 }
 
-fn gui3d_load_obj(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_load_obj(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.load_obj", 1, &args, span)?;
     match &args[0] {
         Value::String(path) => {
-            let content = std::fs::read_to_string(path)
-                .map_err(|e| RuntimeError::new(format!("gui3d.load_obj: failed reading '{}': {}", path, e)).at(span))?;
+            let content = std::fs::read_to_string(path).map_err(|e| {
+                RuntimeError::new(format!("gui3d.load_obj: failed reading '{}': {}", path, e))
+                    .at(span)
+            })?;
             parse_obj(&content)
                 .map(|m| m.to_shae_value())
                 .map_err(|e| RuntimeError::new(format!("gui3d.load_obj: {}", e)).at(span))
         }
-        _ => Err(RuntimeError::new("gui3d.load_obj: expected file path string".to_string()).at(span)),
+        _ => {
+            Err(RuntimeError::new("gui3d.load_obj: expected file path string".to_string()).at(span))
+        }
     }
 }
 
-fn gui3d_vertex(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_vertex(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.vertex", 4, &args, span)?;
     let pos = Vec3::from_shae_value(&args[0], "gui3d.vertex pos", span)?;
     let normal = Vec3::from_shae_value(&args[1], "gui3d.vertex normal", span)?;
@@ -1215,7 +1441,11 @@ fn gui3d_vertex(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<V
     Ok(Vertex3D::new(pos, normal, uv, color).to_shae_value())
 }
 
-fn gui3d_pack_color(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_pack_color(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.pack_color", 4, &args, span)?;
     let r = to_usize(&args[0], "gui3d.pack_color r", span)? as u8;
     let g = to_usize(&args[1], "gui3d.pack_color g", span)? as u8;
@@ -1224,7 +1454,11 @@ fn gui3d_pack_color(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Resu
     Ok(Value::Int(pack_rgba(r, g, b, a) as i64))
 }
 
-fn gui3d_unpack_color(_eval: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gui3d_unpack_color(
+    _eval: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gui3d.unpack_color", 1, &args, span)?;
     let c = match &args[0] {
         Value::Int(i) => *i as u32,
@@ -1258,7 +1492,7 @@ mod tests {
     #[test]
     fn test_sphere_generation() {
         let sphere = create_sphere(1.0, 8, 16);
-        assert!(sphere.vertices.len() > 0);
+        assert!(!sphere.vertices.is_empty());
         assert_eq!(sphere.triangle_count(), 8 * 16 * 2);
     }
 

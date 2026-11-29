@@ -57,11 +57,12 @@ fn test_immediate_panic_on_first_message_one_for_one() {
     let mut restarted_child = None;
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
-        if let Some(c) = sup.get_child("immediate_panicker") {
-            if !Arc::ptr_eq(&c, &child) && c.is_alive() {
-                restarted_child = Some(c);
-                break;
-            }
+        if let Some(c) = sup.get_child("immediate_panicker")
+            && !Arc::ptr_eq(&c, &child)
+            && c.is_alive()
+        {
+            restarted_child = Some(c);
+            break;
         }
         thread::sleep(Duration::from_millis(10));
     }
@@ -132,19 +133,17 @@ fn test_immediate_error_on_first_message_all_for_one() {
         if let (Some(new_w1), Some(new_w2)) = (
             sup.get_child("bnd_all4one_w1"),
             sup.get_child("bnd_all4one_w2"),
-        ) {
-            if !Arc::ptr_eq(&new_w1, &w1)
-                && !Arc::ptr_eq(&new_w2, &w2)
-                && new_w1.is_alive()
-                && new_w2.is_alive()
+        ) && !Arc::ptr_eq(&new_w1, &w1)
+            && !Arc::ptr_eq(&new_w2, &w2)
+            && new_w1.is_alive()
+            && new_w2.is_alive()
+        {
+            // Verify worker 2 state was reset to pristine 100
+            if let Ok(w2_st) = new_w2.ask(Value::Int(0), Some(Duration::from_millis(100)))
+                && w2_st == Value::Int(100)
             {
-                // Verify worker 2 state was reset to pristine 100
-                if let Ok(w2_st) = new_w2.ask(Value::Int(0), Some(Duration::from_millis(100))) {
-                    if w2_st == Value::Int(100) {
-                        both_restarted = true;
-                        break;
-                    }
-                }
+                both_restarted = true;
+                break;
             }
         }
         thread::sleep(Duration::from_millis(15));
@@ -175,7 +174,7 @@ fn test_poisoned_restart_loop_triggers_supervisor_failed_and_cascades() {
         Err("Poisoned actor cannot process any message".into())
     });
 
-    let innocent_spec = ChildSpec::from_fn("innocent_sibling", |msg| Ok(msg));
+    let innocent_spec = ChildSpec::from_fn("innocent_sibling", Ok);
 
     let sup = Supervisor::start(config, vec![poison_spec, innocent_spec])
         .expect("Supervisor should start");
@@ -186,13 +185,13 @@ fn test_poisoned_restart_loop_triggers_supervisor_failed_and_cascades() {
     // Induce rapid crashes on poisoned actor until rate limit is exceeded
     let deadline = Instant::now() + Duration::from_secs(4);
     while sup.is_alive() && Instant::now() < deadline {
-        if let Some(child) = sup.get_child("poisoned_actor") {
-            if child.is_alive() {
-                let _ = child.ask(
-                    Value::String("crash".into()),
-                    Some(Duration::from_millis(50)),
-                );
-            }
+        if let Some(child) = sup.get_child("poisoned_actor")
+            && child.is_alive()
+        {
+            let _ = child.ask(
+                Value::String("crash".into()),
+                Some(Duration::from_millis(50)),
+            );
         }
         thread::sleep(Duration::from_millis(15));
     }
@@ -249,8 +248,8 @@ fn test_concurrent_supervisor_stop_idempotency() {
     const NUM_THREADS: usize = 12;
 
     let config = SupervisorConfig::default();
-    let spec1 = ChildSpec::from_fn("worker_x", |msg| Ok(msg));
-    let spec2 = ChildSpec::from_fn("worker_y", |msg| Ok(msg));
+    let spec1 = ChildSpec::from_fn("worker_x", Ok);
+    let spec2 = ChildSpec::from_fn("worker_y", Ok);
 
     let sup = Supervisor::start(config, vec![spec1, spec2]).unwrap();
     let wx = sup.get_child("worker_x").unwrap();
@@ -320,10 +319,10 @@ fn test_dynamic_child_operations_under_concurrent_crashes() {
     };
 
     let spec = ChildSpec::from_fn("crashing_worker", |msg| {
-        if let Value::String(ref s) = msg {
-            if s == "crash" {
-                return Err("Deliberate background crash".into());
-            }
+        if let Value::String(ref s) = msg
+            && s == "crash"
+        {
+            return Err("Deliberate background crash".into());
         }
         Ok(Value::Int(1))
     });
@@ -361,7 +360,7 @@ fn test_dynamic_child_operations_under_concurrent_crashes() {
     // Main thread: Dynamically start and stop temporary workers concurrently
     for i in 0..15 {
         let child_id = format!("temp_worker_{}", i);
-        let spec = ChildSpec::from_fn(child_id.clone(), |msg| Ok(msg));
+        let spec = ChildSpec::from_fn(child_id.clone(), Ok);
         let started = sup.start_child(spec);
         assert!(
             started.is_ok(),
@@ -399,7 +398,7 @@ fn test_dynamic_child_operations_under_concurrent_crashes() {
 fn test_stopped_child_cannot_receive_messages_and_is_unregistered() {
     let sup = Supervisor::start(SupervisorConfig::default(), Vec::new()).unwrap();
 
-    let spec = ChildSpec::from_fn("target_child", |msg| Ok(msg));
+    let spec = ChildSpec::from_fn("target_child", Ok);
     let child = sup.start_child(spec).unwrap();
     assert!(child.is_alive());
 
@@ -466,8 +465,7 @@ fn test_restart_policy_temporary_never_restarts() {
 #[test]
 fn test_restart_policy_transient_does_not_restart_on_clean_stop() {
     let config = SupervisorConfig::default();
-    let spec =
-        ChildSpec::from_fn("transient_child", |msg| Ok(msg)).with_restart(RestartPolicy::Transient);
+    let spec = ChildSpec::from_fn("transient_child", Ok).with_restart(RestartPolicy::Transient);
 
     let sup = Supervisor::start(config, vec![spec]).unwrap();
     let child = sup.get_child("transient_child").unwrap();
@@ -502,10 +500,10 @@ fn test_sliding_window_rate_limiter_recovery() {
     };
 
     let spec = ChildSpec::from_fn("recovering_looper", |msg| {
-        if let Value::String(ref s) = msg {
-            if s == "crash" {
-                return Err("Crash requested".into());
-            }
+        if let Value::String(ref s) = msg
+            && s == "crash"
+        {
+            return Err("Crash requested".into());
         }
         Ok(Value::String("ok".into()))
     });
@@ -515,14 +513,14 @@ fn test_sliding_window_rate_limiter_recovery() {
     // Crash 2 times (under the limit of 3)
     for _ in 0..2 {
         for _ in 0..50 {
-            if let Some(c) = sup.get_child("recovering_looper") {
-                if c.is_alive() {
-                    let _ = c.ask(
-                        Value::String("crash".into()),
-                        Some(Duration::from_millis(50)),
-                    );
-                    break;
-                }
+            if let Some(c) = sup.get_child("recovering_looper")
+                && c.is_alive()
+            {
+                let _ = c.ask(
+                    Value::String("crash".into()),
+                    Some(Duration::from_millis(50)),
+                );
+                break;
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -537,14 +535,14 @@ fn test_sliding_window_rate_limiter_recovery() {
 
     // Now trigger 1 more crash — this would have exceeded 3 if not pruned!
     for _ in 0..50 {
-        if let Some(c) = sup.get_child("recovering_looper") {
-            if c.is_alive() {
-                let _ = c.ask(
-                    Value::String("crash".into()),
-                    Some(Duration::from_millis(50)),
-                );
-                break;
-            }
+        if let Some(c) = sup.get_child("recovering_looper")
+            && c.is_alive()
+        {
+            let _ = c.ask(
+                Value::String("crash".into()),
+                Some(Duration::from_millis(50)),
+            );
+            break;
         }
         thread::sleep(Duration::from_millis(5));
     }

@@ -34,9 +34,11 @@ impl Drop for TempDir {
     }
 }
 
+type RouteTable = Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>>;
+
 struct MockRegistry {
     url: String,
-    routes: Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>>,
+    routes: RouteTable,
     shutdown: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -47,8 +49,7 @@ impl MockRegistry {
         let port = listener.local_addr().unwrap().port();
         let url = format!("http://127.0.0.1:{}", port);
 
-        let routes: Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>> =
-            Arc::new(Mutex::new(BTreeMap::new()));
+        let routes: RouteTable = Arc::new(Mutex::new(BTreeMap::new()));
         let routes_clone = Arc::clone(&routes);
         let shutdown = Arc::new(AtomicBool::new(false));
         let shutdown_clone = Arc::clone(&shutdown);

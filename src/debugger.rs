@@ -121,14 +121,13 @@ impl DebugSession {
         let normalized = normalize_path(current_file);
 
         // Check explicit breakpoints
-        if let Some(lines) = self.breakpoints.get(&normalized) {
-            if lines.contains(&current_line)
-                && (current_line != self.last_stopped_line || normalized != self.last_stopped_file)
-            {
-                self.last_stopped_line = current_line;
-                self.last_stopped_file = normalized;
-                return Some("breakpoint".to_string());
-            }
+        if let Some(lines) = self.breakpoints.get(&normalized)
+            && lines.contains(&current_line)
+            && (current_line != self.last_stopped_line || normalized != self.last_stopped_file)
+        {
+            self.last_stopped_line = current_line;
+            self.last_stopped_file = normalized;
+            return Some("breakpoint".to_string());
         }
 
         // Check stepping conditions

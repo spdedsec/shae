@@ -12,8 +12,8 @@ use crate::ast::Span;
 use crate::eval::{Evaluator, RuntimeError};
 use crate::value::Value;
 use crate::web_vdom::{
-    escape_html_attr, escape_html_text, is_void_tag, sanitize_attr_name, sanitize_tag_name,
-    shae_value_to_vnode, VNode,
+    VNode, escape_html_attr, escape_html_text, is_void_tag, sanitize_attr_name, sanitize_tag_name,
+    shae_value_to_vnode,
 };
 
 const MAX_TEMPLATE_DEPTH: usize = 64;
@@ -120,7 +120,9 @@ fn parse_template_nodes(
     while *pos < bytes.len() {
         if let Some(rel_open) = src[*pos..].find("{{") {
             if rel_open > 0 {
-                nodes.push(TemplateNode::Literal(src[*pos..*pos + rel_open].to_string()));
+                nodes.push(TemplateNode::Literal(
+                    src[*pos..*pos + rel_open].to_string(),
+                ));
                 *pos += rel_open;
             }
             // Check triple braces {{{ raw }}}
@@ -235,17 +237,17 @@ fn eval_template_nodes(
         match node {
             TemplateNode::Literal(lit) => out.push_str(lit),
             TemplateNode::EscapedExpr(expr) => {
-                if let Some(val) = resolve_expr(expr, scopes) {
-                    if !matches!(val, Value::Null) {
-                        out.push_str(&escape_html_text(&val.to_display()));
-                    }
+                if let Some(val) = resolve_expr(expr, scopes)
+                    && !matches!(val, Value::Null)
+                {
+                    out.push_str(&escape_html_text(&val.to_display()));
                 }
             }
             TemplateNode::RawExpr(expr) => {
-                if let Some(val) = resolve_expr(expr, scopes) {
-                    if !matches!(val, Value::Null) {
-                        out.push_str(&val.to_display());
-                    }
+                if let Some(val) = resolve_expr(expr, scopes)
+                    && !matches!(val, Value::Null)
+                {
+                    out.push_str(&val.to_display());
                 }
             }
             TemplateNode::If {
@@ -353,10 +355,7 @@ pub struct HydrationRecord {
     pub events: Vec<String>,
 }
 
-pub fn render_vnode_with_hydration(
-    node: &VNode,
-    hydrate: bool,
-) -> (String, Vec<HydrationRecord>) {
+pub fn render_vnode_with_hydration(node: &VNode, hydrate: bool) -> (String, Vec<HydrationRecord>) {
     let mut out = String::new();
     let mut records = Vec::new();
     let mut next_hid = 0usize;
@@ -398,7 +397,11 @@ fn render_hydrated_buf(
                 if v == "__false__" {
                     continue;
                 }
-                let raw_name = if k == "className" { "class" } else { k.as_str() };
+                let raw_name = if k == "className" {
+                    "class"
+                } else {
+                    k.as_str()
+                };
                 let attr_name = sanitize_attr_name(raw_name);
                 if attr_name.is_empty() {
                     continue;
@@ -442,7 +445,8 @@ fn render_hydrated_buf(
 
             out.push('>');
             if !is_void_tag(&safe_tag) {
-                if safe_tag.eq_ignore_ascii_case("script") || safe_tag.eq_ignore_ascii_case("style") {
+                if safe_tag.eq_ignore_ascii_case("script") || safe_tag.eq_ignore_ascii_case("style")
+                {
                     for child in &el.children {
                         if let VNode::Text(s) = child {
                             out.push_str(s);
@@ -478,7 +482,12 @@ pub fn chunk_html_utf8(html: &str, chunk_size: usize) -> Vec<String> {
         }
         if end == start {
             // Advance at least one char if size < char UTF-8 width
-            end = start + html[start..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+            end = start
+                + html[start..]
+                    .chars()
+                    .next()
+                    .map(|c| c.len_utf8())
+                    .unwrap_or(1);
         }
         chunks.push(html[start..end].to_string());
         start = end;
@@ -545,10 +554,14 @@ pub fn eval_ssr_template_method(
                     RuntimeError::new(format!("Unknown SSR template id {}", id)).at(span)
                 })?
             };
-            let html = tpl.render(&ctx).map_err(|e| RuntimeError::new(e).at(span))?;
+            let html = tpl
+                .render(&ctx)
+                .map_err(|e| RuntimeError::new(e).at(span))?;
             Ok(Value::String(html))
         }
-        other => Err(RuntimeError::new(format!("Unknown SSR template method '{}'", other)).at(span)),
+        other => {
+            Err(RuntimeError::new(format!("Unknown SSR template method '{}'", other)).at(span))
+        }
     }
 }
 
@@ -589,10 +602,16 @@ pub fn build_ssr_module() -> Value {
     Value::Map(Arc::new(RwLock::new(map)))
 }
 
-fn builtin_compile(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_compile(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let src = args
         .first()
-        .ok_or_else(|| RuntimeError::new("ssr.compile requires a template string".to_string()).at(span))?
+        .ok_or_else(|| {
+            RuntimeError::new("ssr.compile requires a template string".to_string()).at(span)
+        })?
         .to_display();
     let tpl = compile_template(&src).map_err(|e| RuntimeError::new(e).at(span))?;
     let id = NEXT_TPL_ID.fetch_add(1, Ordering::SeqCst);
@@ -604,33 +623,48 @@ fn builtin_compile(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(Value::Map(Arc::new(RwLock::new(m))))
 }
 
-fn builtin_render_template(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_render_template(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
-        return Err(RuntimeError::new("ssr.render_template requires (template, [data])".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "ssr.render_template requires (template, [data])".to_string(),
+        )
+        .at(span));
     }
     let ctx = args.get(1).cloned().unwrap_or(Value::Null);
-    if let Value::Map(m) = &args[0] {
-        if let Some(Value::Int(id)) = m.read().unwrap().get("_ssr_template_id").cloned() {
-            let tpl = templates()
-                .lock()
-                .unwrap()
-                .get(&(id as u64))
-                .cloned()
-                .ok_or_else(|| RuntimeError::new(format!("Unknown SSR template id {}", id)).at(span))?;
-            let html = tpl.render(&ctx).map_err(|e| RuntimeError::new(e).at(span))?;
-            return Ok(Value::String(html));
-        }
+    if let Value::Map(m) = &args[0]
+        && let Some(Value::Int(id)) = m.read().unwrap().get("_ssr_template_id").cloned()
+    {
+        let tpl = templates()
+            .lock()
+            .unwrap()
+            .get(&(id as u64))
+            .cloned()
+            .ok_or_else(|| RuntimeError::new(format!("Unknown SSR template id {}", id)).at(span))?;
+        let html = tpl
+            .render(&ctx)
+            .map_err(|e| RuntimeError::new(e).at(span))?;
+        return Ok(Value::String(html));
     }
     let src = args[0].to_display();
     let tpl = compile_template(&src).map_err(|e| RuntimeError::new(e).at(span))?;
-    let html = tpl.render(&ctx).map_err(|e| RuntimeError::new(e).at(span))?;
+    let html = tpl
+        .render(&ctx)
+        .map_err(|e| RuntimeError::new(e).at(span))?;
     Ok(Value::String(html))
 }
 
-fn builtin_render_vnode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let vnode_val = args
-        .first()
-        .ok_or_else(|| RuntimeError::new("ssr.render_vnode requires a VNode".to_string()).at(span))?;
+fn builtin_render_vnode(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
+    let vnode_val = args.first().ok_or_else(|| {
+        RuntimeError::new("ssr.render_vnode requires a VNode".to_string()).at(span)
+    })?;
     let hydrate = match args.get(1) {
         Some(Value::Map(m)) => matches!(m.read().unwrap().get("hydrate"), Some(Value::Bool(true))),
         Some(Value::Bool(b)) => *b,
@@ -639,7 +673,8 @@ fn builtin_render_vnode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Re
     let node = shae_value_to_vnode(vnode_val).map_err(|e| RuntimeError::new(e).at(span))?;
     let (html, records) = render_vnode_with_hydration(&node, hydrate);
 
-    if matches!(args.get(1), Some(Value::Map(m)) if matches!(m.read().unwrap().get("with_meta"), Some(Value::Bool(true)))) {
+    if matches!(args.get(1), Some(Value::Map(m)) if matches!(m.read().unwrap().get("with_meta"), Some(Value::Bool(true))))
+    {
         let mut res = IndexMap::new();
         res.insert("html".to_string(), Value::String(html));
         let rec_vals: Vec<Value> = records
@@ -653,21 +688,31 @@ fn builtin_render_vnode(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Re
                     r.key.map(Value::String).unwrap_or(Value::Null),
                 );
                 let evs: Vec<Value> = r.events.into_iter().map(Value::String).collect();
-                rm.insert("events".to_string(), Value::Array(Arc::new(RwLock::new(evs))));
+                rm.insert(
+                    "events".to_string(),
+                    Value::Array(Arc::new(RwLock::new(evs))),
+                );
                 Value::Map(Arc::new(RwLock::new(rm)))
             })
             .collect();
-        res.insert("markers".to_string(), Value::Array(Arc::new(RwLock::new(rec_vals))));
+        res.insert(
+            "markers".to_string(),
+            Value::Array(Arc::new(RwLock::new(rec_vals))),
+        );
         Ok(Value::Map(Arc::new(RwLock::new(res))))
     } else {
         Ok(Value::String(html))
     }
 }
 
-fn builtin_render_stream(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let first = args
-        .first()
-        .ok_or_else(|| RuntimeError::new("ssr.render_stream requires a VNode or HTML string".to_string()).at(span))?;
+fn builtin_render_stream(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
+    let first = args.first().ok_or_else(|| {
+        RuntimeError::new("ssr.render_stream requires a VNode or HTML string".to_string()).at(span)
+    })?;
     let mut chunk_size = 1024usize;
     let mut hydrate = false;
 
@@ -676,10 +721,10 @@ fn builtin_render_stream(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> R
             Value::Int(n) if *n > 0 => chunk_size = *n as usize,
             Value::Map(m) => {
                 let g = m.read().unwrap();
-                if let Some(Value::Int(n)) = g.get("chunk_size") {
-                    if *n > 0 {
-                        chunk_size = *n as usize;
-                    }
+                if let Some(Value::Int(n)) = g.get("chunk_size")
+                    && *n > 0
+                {
+                    chunk_size = *n as usize;
                 }
                 if let Some(Value::Bool(b)) = g.get("hydrate") {
                     hydrate = *b;
@@ -704,11 +749,18 @@ fn builtin_render_stream(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     Ok(Value::Array(Arc::new(RwLock::new(chunks))))
 }
 
-fn builtin_render_document(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_render_document(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let Value::Map(m) = args.first().ok_or_else(|| {
         RuntimeError::new("ssr.render_document requires an options map".to_string()).at(span)
-    })? else {
-        return Err(RuntimeError::new("ssr.render_document expects an options map".to_string()).at(span));
+    })?
+    else {
+        return Err(
+            RuntimeError::new("ssr.render_document expects an options map".to_string()).at(span),
+        );
     };
 
     let opts = m.read().unwrap().clone();
@@ -735,7 +787,8 @@ fn builtin_render_document(_ev: &mut Evaluator, args: Vec<Value>, span: Span) ->
         })
         .unwrap_or_default();
 
-    let hydrate = matches!(opts.get("hydrate"), Some(Value::Bool(true))) || opts.contains_key("state");
+    let hydrate =
+        matches!(opts.get("hydrate"), Some(Value::Bool(true))) || opts.contains_key("state");
 
     let body_html = match opts.get("body") {
         Some(Value::String(s)) => s.clone(),
@@ -756,7 +809,10 @@ fn builtin_render_document(_ev: &mut Evaluator, args: Vec<Value>, span: Span) ->
     }
 
     let bootstrap_script = if hydrate {
-        format!("<script>{}</script>", default_client_hydration_script(&root_id))
+        format!(
+            "<script>{}</script>",
+            default_client_hydration_script(&root_id)
+        )
     } else {
         String::new()
     };
@@ -774,14 +830,22 @@ fn builtin_render_document(_ev: &mut Evaluator, args: Vec<Value>, span: Span) ->
     Ok(Value::String(doc))
 }
 
-fn builtin_serialize_state(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let val = args
-        .first()
-        .ok_or_else(|| RuntimeError::new("ssr.serialize_state requires 1 argument".to_string()).at(span))?;
+fn builtin_serialize_state(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
+    let val = args.first().ok_or_else(|| {
+        RuntimeError::new("ssr.serialize_state requires 1 argument".to_string()).at(span)
+    })?;
     Ok(Value::String(serialize_safe_script_json(val)))
 }
 
-fn builtin_hydration_script(_ev: &mut Evaluator, args: Vec<Value>, _span: Span) -> Result<Value, RuntimeError> {
+fn builtin_hydration_script(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    _span: Span,
+) -> Result<Value, RuntimeError> {
     let root_id = args
         .first()
         .map(|v| sanitize_attr_name(&v.to_display()))
@@ -790,9 +854,16 @@ fn builtin_hydration_script(_ev: &mut Evaluator, args: Vec<Value>, _span: Span) 
     Ok(Value::String(default_client_hydration_script(&root_id)))
 }
 
-fn builtin_suspense_fallback(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_suspense_fallback(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.len() < 2 {
-        return Err(RuntimeError::new("ssr.suspense_fallback requires (slot_id, fallback)".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "ssr.suspense_fallback requires (slot_id, fallback)".to_string(),
+        )
+        .at(span));
     }
     let slot_id = args[0].to_display();
     let fb_html = match &args[1] {
@@ -805,9 +876,16 @@ fn builtin_suspense_fallback(_ev: &mut Evaluator, args: Vec<Value>, span: Span) 
     Ok(Value::String(render_suspense_fallback(&slot_id, &fb_html)))
 }
 
-fn builtin_suspense_resolve(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_suspense_resolve(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.len() < 2 {
-        return Err(RuntimeError::new("ssr.suspense_resolve requires (slot_id, content)".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "ssr.suspense_resolve requires (slot_id, content)".to_string(),
+        )
+        .at(span));
     }
     let slot_id = args[0].to_display();
     let content_html = match &args[1] {
@@ -817,13 +895,22 @@ fn builtin_suspense_resolve(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -
             render_vnode_with_hydration(&node, true).0
         }
     };
-    Ok(Value::String(render_suspense_resolve(&slot_id, &content_html)))
+    Ok(Value::String(render_suspense_resolve(
+        &slot_id,
+        &content_html,
+    )))
 }
 
-fn builtin_escape_html(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_escape_html(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let s = args
         .first()
-        .ok_or_else(|| RuntimeError::new("ssr.escape_html requires 1 argument".to_string()).at(span))?
+        .ok_or_else(|| {
+            RuntimeError::new("ssr.escape_html requires 1 argument".to_string()).at(span)
+        })?
         .to_display();
     Ok(Value::String(escape_html_text(&s)))
 }
@@ -843,7 +930,10 @@ mod tests {
         let tpl = compile_template(src).expect("compile succeeds");
 
         let mut ctx = IndexMap::new();
-        ctx.insert("title".to_string(), Value::String("Hello <World>".to_string()));
+        ctx.insert(
+            "title".to_string(),
+            Value::String("Hello <World>".to_string()),
+        );
         ctx.insert("show".to_string(), Value::Bool(true));
         ctx.insert(
             "items".to_string(),
@@ -864,10 +954,21 @@ mod tests {
     #[test]
     fn test_ssr_json_script_xss_neutralization() {
         let mut m = IndexMap::new();
-        m.insert("bio".to_string(), Value::String("</script><script>alert(1)</script>".to_string()));
+        m.insert(
+            "bio".to_string(),
+            Value::String("</script><script>alert(1)</script>".to_string()),
+        );
         let safe = serialize_safe_script_json(&Value::Map(Arc::new(RwLock::new(m))));
-        assert!(!safe.contains("</script>"), "Must escape closing script tag: {}", safe);
-        assert!(safe.contains("\\u003c/script\\u003e"), "Expected escaped script sequence: {}", safe);
+        assert!(
+            !safe.contains("</script>"),
+            "Must escape closing script tag: {}",
+            safe
+        );
+        assert!(
+            safe.contains("\\u003c/script\\u003e"),
+            "Expected escaped script sequence: {}",
+            safe
+        );
     }
 
     #[test]

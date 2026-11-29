@@ -18,7 +18,12 @@ fn val_to_f64(v: &Value) -> Option<f64> {
 
 fn to_f64(v: &Value, fn_name: &str, span: Span) -> Result<f64, RuntimeError> {
     val_to_f64(v).ok_or_else(|| {
-        RuntimeError::new(format!("{}: expected number, got {}", fn_name, v.type_name())).at(span)
+        RuntimeError::new(format!(
+            "{}: expected number, got {}",
+            fn_name,
+            v.type_name()
+        ))
+        .at(span)
     })
 }
 
@@ -30,14 +35,46 @@ pub struct Vec3 {
 }
 
 impl Vec3 {
-    pub const ZERO: Self = Self { x: 0.0, y: 0.0, z: 0.0 };
-    pub const ONE: Self = Self { x: 1.0, y: 1.0, z: 1.0 };
-    pub const UP: Self = Self { x: 0.0, y: 1.0, z: 0.0 };
-    pub const DOWN: Self = Self { x: 0.0, y: -1.0, z: 0.0 };
-    pub const FORWARD: Self = Self { x: 0.0, y: 0.0, z: -1.0 };
-    pub const BACK: Self = Self { x: 0.0, y: 0.0, z: 1.0 };
-    pub const LEFT: Self = Self { x: -1.0, y: 0.0, z: 0.0 };
-    pub const RIGHT: Self = Self { x: 1.0, y: 0.0, z: 0.0 };
+    pub const ZERO: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    pub const ONE: Self = Self {
+        x: 1.0,
+        y: 1.0,
+        z: 1.0,
+    };
+    pub const UP: Self = Self {
+        x: 0.0,
+        y: 1.0,
+        z: 0.0,
+    };
+    pub const DOWN: Self = Self {
+        x: 0.0,
+        y: -1.0,
+        z: 0.0,
+    };
+    pub const FORWARD: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        z: -1.0,
+    };
+    pub const BACK: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        z: 1.0,
+    };
+    pub const LEFT: Self = Self {
+        x: -1.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    pub const RIGHT: Self = Self {
+        x: 1.0,
+        y: 0.0,
+        z: 0.0,
+    };
 
     pub fn new(x: f64, y: f64, z: f64) -> Self {
         Self { x, y, z }
@@ -133,10 +170,19 @@ impl Vec3 {
                     let z = val_to_f64(&l[2]).unwrap_or(0.0);
                     Ok(Self::new(x, y, z))
                 } else {
-                    Err(RuntimeError::new(format!("{}: vec3 array requires at least 3 elements", fn_name)).at(span))
+                    Err(RuntimeError::new(format!(
+                        "{}: vec3 array requires at least 3 elements",
+                        fn_name
+                    ))
+                    .at(span))
                 }
             }
-            other => Err(RuntimeError::new(format!("{}: expected Vec3 map or list, got {}", fn_name, other.type_name())).at(span)),
+            other => Err(RuntimeError::new(format!(
+                "{}: expected Vec3 map or list, got {}",
+                fn_name,
+                other.type_name()
+            ))
+            .at(span)),
         }
     }
 }
@@ -177,10 +223,7 @@ pub struct Mat4 {
 impl Mat4 {
     pub const IDENTITY: Self = Self {
         m: [
-            1.0, 0.0, 0.0, 0.0,
-            0.0, 1.0, 0.0, 0.0,
-            0.0, 0.0, 1.0, 0.0,
-            0.0, 0.0, 0.0, 1.0,
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
         ],
     };
 
@@ -191,10 +234,7 @@ impl Mat4 {
     pub fn translation(x: f64, y: f64, z: f64) -> Self {
         Self {
             m: [
-                1.0, 0.0, 0.0, x,
-                0.0, 1.0, 0.0, y,
-                0.0, 0.0, 1.0, z,
-                0.0, 0.0, 0.0, 1.0,
+                1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0,
             ],
         }
     }
@@ -202,10 +242,7 @@ impl Mat4 {
     pub fn scaling(x: f64, y: f64, z: f64) -> Self {
         Self {
             m: [
-                x,   0.0, 0.0, 0.0,
-                0.0, y,   0.0, 0.0,
-                0.0, 0.0, z,   0.0,
-                0.0, 0.0, 0.0, 1.0,
+                x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, z, 0.0, 0.0, 0.0, 0.0, 1.0,
             ],
         }
     }
@@ -215,10 +252,7 @@ impl Mat4 {
         let s = rad.sin();
         Self {
             m: [
-                1.0, 0.0,  0.0, 0.0,
-                0.0, c,   -s,   0.0,
-                0.0, s,    c,   0.0,
-                0.0, 0.0,  0.0, 1.0,
+                1.0, 0.0, 0.0, 0.0, 0.0, c, -s, 0.0, 0.0, s, c, 0.0, 0.0, 0.0, 0.0, 1.0,
             ],
         }
     }
@@ -228,10 +262,7 @@ impl Mat4 {
         let s = rad.sin();
         Self {
             m: [
-                c,   0.0, s,   0.0,
-                0.0, 1.0, 0.0, 0.0,
-                -s,  0.0, c,   0.0,
-                0.0, 0.0, 0.0, 1.0,
+                c, 0.0, s, 0.0, 0.0, 1.0, 0.0, 0.0, -s, 0.0, c, 0.0, 0.0, 0.0, 0.0, 1.0,
             ],
         }
     }
@@ -241,10 +272,7 @@ impl Mat4 {
         let s = rad.sin();
         Self {
             m: [
-                c,   -s,  0.0, 0.0,
-                s,    c,  0.0, 0.0,
-                0.0, 0.0, 1.0, 0.0,
-                0.0, 0.0, 0.0, 1.0,
+                c, -s, 0.0, 0.0, s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
             ],
         }
     }
@@ -257,10 +285,22 @@ impl Mat4 {
 
         Self {
             m: [
-                c + a.x * a.x * omc,       a.x * a.y * omc - a.z * s, a.x * a.z * omc + a.y * s, 0.0,
-                a.y * a.x * omc + a.z * s, c + a.y * a.y * omc,       a.y * a.z * omc - a.x * s, 0.0,
-                a.z * a.x * omc - a.y * s, a.z * a.y * omc + a.x * s, c + a.z * a.z * omc,       0.0,
-                0.0,                       0.0,                       0.0,                       1.0,
+                c + a.x * a.x * omc,
+                a.x * a.y * omc - a.z * s,
+                a.x * a.z * omc + a.y * s,
+                0.0,
+                a.y * a.x * omc + a.z * s,
+                c + a.y * a.y * omc,
+                a.y * a.z * omc - a.x * s,
+                0.0,
+                a.z * a.x * omc - a.y * s,
+                a.z * a.y * omc + a.x * s,
+                c + a.z * a.z * omc,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
             ],
         }
     }
@@ -270,10 +310,22 @@ impl Mat4 {
         let nf = 1.0 / (near - far);
         Self {
             m: [
-                f / aspect, 0.0, 0.0,               0.0,
-                0.0,        f,   0.0,               0.0,
-                0.0,        0.0, (far + near) * nf, 2.0 * far * near * nf,
-                0.0,        0.0, -1.0,              0.0,
+                f / aspect,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                f,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                (far + near) * nf,
+                2.0 * far * near * nf,
+                0.0,
+                0.0,
+                -1.0,
+                0.0,
             ],
         }
     }
@@ -284,10 +336,22 @@ impl Mat4 {
         let fn_inv = 1.0 / (far - near);
         Self {
             m: [
-                2.0 * rl, 0.0,      0.0,        -(right + left) * rl,
-                0.0,      2.0 * tb, 0.0,        -(top + bottom) * tb,
-                0.0,      0.0,      -2.0 * fn_inv, -(far + near) * fn_inv,
-                0.0,      0.0,      0.0,        1.0,
+                2.0 * rl,
+                0.0,
+                0.0,
+                -(right + left) * rl,
+                0.0,
+                2.0 * tb,
+                0.0,
+                -(top + bottom) * tb,
+                0.0,
+                0.0,
+                -2.0 * fn_inv,
+                -(far + near) * fn_inv,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
             ],
         }
     }
@@ -299,10 +363,22 @@ impl Mat4 {
 
         Self {
             m: [
-                x_axis.x, x_axis.y, x_axis.z, -x_axis.dot(eye),
-                y_axis.x, y_axis.y, y_axis.z, -y_axis.dot(eye),
-                z_axis.x, z_axis.y, z_axis.z, -z_axis.dot(eye),
-                0.0,      0.0,      0.0,       1.0,
+                x_axis.x,
+                x_axis.y,
+                x_axis.z,
+                -x_axis.dot(eye),
+                y_axis.x,
+                y_axis.y,
+                y_axis.z,
+                -y_axis.dot(eye),
+                z_axis.x,
+                z_axis.y,
+                z_axis.z,
+                -z_axis.dot(eye),
+                0.0,
+                0.0,
+                0.0,
+                1.0,
             ],
         }
     }
@@ -355,13 +431,21 @@ impl Mat4 {
         let mut inv = [0.0; 16];
 
         inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15]
-            + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+            + m[9] * m[7] * m[14]
+            + m[13] * m[6] * m[11]
+            - m[13] * m[7] * m[10];
         inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15]
-            - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+            - m[8] * m[7] * m[14]
+            - m[12] * m[6] * m[11]
+            + m[12] * m[7] * m[10];
         inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15]
-            + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+            + m[8] * m[7] * m[13]
+            + m[12] * m[5] * m[11]
+            - m[12] * m[7] * m[9];
         inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14]
-            - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+            - m[8] * m[6] * m[13]
+            - m[12] * m[5] * m[10]
+            + m[12] * m[6] * m[9];
 
         let det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
         if det.abs() < 1e-12 {
@@ -369,35 +453,59 @@ impl Mat4 {
         }
 
         inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15]
-            - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+            - m[9] * m[3] * m[14]
+            - m[13] * m[2] * m[11]
+            + m[13] * m[3] * m[10];
         inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15]
-            + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+            + m[8] * m[3] * m[14]
+            + m[12] * m[2] * m[11]
+            - m[12] * m[3] * m[10];
         inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15]
-            - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+            - m[8] * m[3] * m[13]
+            - m[12] * m[1] * m[11]
+            + m[12] * m[3] * m[9];
         inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14]
-            + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+            + m[8] * m[2] * m[13]
+            + m[12] * m[1] * m[10]
+            - m[12] * m[2] * m[9];
 
         inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15]
-            + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+            + m[5] * m[3] * m[14]
+            + m[13] * m[2] * m[7]
+            - m[13] * m[3] * m[6];
         inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15]
-            - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+            - m[4] * m[3] * m[14]
+            - m[12] * m[2] * m[7]
+            + m[12] * m[3] * m[6];
         inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15]
-            + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+            + m[4] * m[3] * m[13]
+            + m[12] * m[1] * m[7]
+            - m[12] * m[3] * m[5];
         inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14]
-            - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+            - m[4] * m[2] * m[13]
+            - m[12] * m[1] * m[6]
+            + m[12] * m[2] * m[5];
 
         inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11]
-            - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+            - m[5] * m[3] * m[10]
+            - m[9] * m[2] * m[7]
+            + m[9] * m[3] * m[6];
         inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11]
-            + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+            + m[4] * m[3] * m[10]
+            + m[8] * m[2] * m[7]
+            - m[8] * m[3] * m[6];
         inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11]
-            - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+            - m[4] * m[3] * m[9]
+            - m[8] * m[1] * m[7]
+            + m[8] * m[3] * m[5];
         inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10]
-            + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+            + m[4] * m[2] * m[9]
+            + m[8] * m[1] * m[6]
+            - m[8] * m[2] * m[5];
 
         let inv_det = 1.0 / det;
-        for i in 0..16 {
-            inv[i] *= inv_det;
+        for item in &mut inv {
+            *item *= inv_det;
         }
 
         Some(Self { m: inv })
@@ -419,10 +527,20 @@ impl Mat4 {
                     }
                     Ok(Self { m })
                 } else {
-                    Err(RuntimeError::new(format!("{}: mat4 array requires 16 elements, got {}", fn_name, l.len())).at(span))
+                    Err(RuntimeError::new(format!(
+                        "{}: mat4 array requires 16 elements, got {}",
+                        fn_name,
+                        l.len()
+                    ))
+                    .at(span))
                 }
             }
-            other => Err(RuntimeError::new(format!("{}: expected mat4 list, got {}", fn_name, other.type_name())).at(span)),
+            other => Err(RuntimeError::new(format!(
+                "{}: expected mat4 list, got {}",
+                fn_name,
+                other.type_name()
+            ))
+            .at(span)),
         }
     }
 }
@@ -437,7 +555,12 @@ pub struct Quat {
 }
 
 impl Quat {
-    pub const IDENTITY: Self = Self { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    pub const IDENTITY: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        w: 1.0,
+    };
 
     pub fn new(x: f64, y: f64, z: f64, w: f64) -> Self {
         Self { x, y, z, w }
@@ -491,7 +614,8 @@ impl Quat {
     }
 
     pub fn slerp(&self, other: &Self, t: f64) -> Self {
-        let mut cos_theta = self.x * other.x + self.y * other.y + self.z * other.z + self.w * other.w;
+        let mut cos_theta =
+            self.x * other.x + self.y * other.y + self.z * other.z + self.w * other.w;
         let mut target = *other;
 
         if cos_theta < 0.0 {
@@ -506,7 +630,8 @@ impl Quat {
                 self.y + t * (target.y - self.y),
                 self.z + t * (target.z - self.z),
                 self.w + t * (target.w - self.w),
-            ).normalize();
+            )
+            .normalize();
         }
 
         let theta = cos_theta.acos();
@@ -538,10 +663,22 @@ impl Quat {
 
         Mat4 {
             m: [
-                1.0 - (yy + zz), xy - wz,         xz + wy,         0.0,
-                xy + wz,         1.0 - (xx + zz), yz - wx,         0.0,
-                xz - wy,         yz + wx,         1.0 - (xx + yy), 0.0,
-                0.0,             0.0,             0.0,             1.0,
+                1.0 - (yy + zz),
+                xy - wz,
+                xz + wy,
+                0.0,
+                xy + wz,
+                1.0 - (xx + zz),
+                yz - wx,
+                0.0,
+                xz - wy,
+                yz + wx,
+                1.0 - (xx + yy),
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
             ],
         }
     }
@@ -600,11 +737,7 @@ impl Ray {
         }
 
         let t = f * edge2.dot(&q);
-        if t > EPSILON {
-            Some((t, u, v))
-        } else {
-            None
-        }
+        if t > EPSILON { Some((t, u, v)) } else { None }
     }
 
     pub fn intersect_aabb(&self, min: &Vec3, max: &Vec3) -> Option<f64> {
@@ -650,7 +783,9 @@ impl Ray {
         }
 
         if tmin < 0.0 {
-            if tmax < 0.0 { return None; }
+            if tmax < 0.0 {
+                return None;
+            }
             Some(tmax)
         } else {
             Some(tmin)
@@ -663,138 +798,231 @@ impl Ray {
 pub fn build_math3d_module() -> Value {
     let mut map = IndexMap::new();
 
-    map.insert("vec3".to_string(), Value::Builtin {
-        name: "math3d.vec3".to_string(),
-        func: shae_vec3,
-    });
-    map.insert("vec3_add".to_string(), Value::Builtin {
-        name: "math3d.vec3_add".to_string(),
-        func: shae_vec3_add,
-    });
-    map.insert("vec3_sub".to_string(), Value::Builtin {
-        name: "math3d.vec3_sub".to_string(),
-        func: shae_vec3_sub,
-    });
-    map.insert("vec3_dot".to_string(), Value::Builtin {
-        name: "math3d.vec3_dot".to_string(),
-        func: shae_vec3_dot,
-    });
-    map.insert("vec3_cross".to_string(), Value::Builtin {
-        name: "math3d.vec3_cross".to_string(),
-        func: shae_vec3_cross,
-    });
-    map.insert("vec3_length".to_string(), Value::Builtin {
-        name: "math3d.vec3_length".to_string(),
-        func: shae_vec3_length,
-    });
-    map.insert("vec3_normalize".to_string(), Value::Builtin {
-        name: "math3d.vec3_normalize".to_string(),
-        func: shae_vec3_normalize,
-    });
-    map.insert("vec3_distance".to_string(), Value::Builtin {
-        name: "math3d.vec3_distance".to_string(),
-        func: shae_vec3_distance,
-    });
-    map.insert("vec3_lerp".to_string(), Value::Builtin {
-        name: "math3d.vec3_lerp".to_string(),
-        func: shae_vec3_lerp,
-    });
+    map.insert(
+        "vec3".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3".to_string(),
+            func: shae_vec3,
+        },
+    );
+    map.insert(
+        "vec3_add".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3_add".to_string(),
+            func: shae_vec3_add,
+        },
+    );
+    map.insert(
+        "vec3_sub".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3_sub".to_string(),
+            func: shae_vec3_sub,
+        },
+    );
+    map.insert(
+        "vec3_dot".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3_dot".to_string(),
+            func: shae_vec3_dot,
+        },
+    );
+    map.insert(
+        "vec3_cross".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3_cross".to_string(),
+            func: shae_vec3_cross,
+        },
+    );
+    map.insert(
+        "vec3_length".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3_length".to_string(),
+            func: shae_vec3_length,
+        },
+    );
+    map.insert(
+        "vec3_normalize".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3_normalize".to_string(),
+            func: shae_vec3_normalize,
+        },
+    );
+    map.insert(
+        "vec3_distance".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3_distance".to_string(),
+            func: shae_vec3_distance,
+        },
+    );
+    map.insert(
+        "vec3_lerp".to_string(),
+        Value::Builtin {
+            name: "math3d.vec3_lerp".to_string(),
+            func: shae_vec3_lerp,
+        },
+    );
 
     // Matrix Functions
-    map.insert("mat4_identity".to_string(), Value::Builtin {
-        name: "math3d.mat4_identity".to_string(),
-        func: shae_mat4_identity,
-    });
-    map.insert("mat4_translation".to_string(), Value::Builtin {
-        name: "math3d.mat4_translation".to_string(),
-        func: shae_mat4_translation,
-    });
-    map.insert("mat4_scaling".to_string(), Value::Builtin {
-        name: "math3d.mat4_scaling".to_string(),
-        func: shae_mat4_scaling,
-    });
-    map.insert("mat4_rotation_x".to_string(), Value::Builtin {
-        name: "math3d.mat4_rotation_x".to_string(),
-        func: shae_mat4_rotation_x,
-    });
-    map.insert("mat4_rotation_y".to_string(), Value::Builtin {
-        name: "math3d.mat4_rotation_y".to_string(),
-        func: shae_mat4_rotation_y,
-    });
-    map.insert("mat4_rotation_z".to_string(), Value::Builtin {
-        name: "math3d.mat4_rotation_z".to_string(),
-        func: shae_mat4_rotation_z,
-    });
-    map.insert("mat4_perspective".to_string(), Value::Builtin {
-        name: "math3d.mat4_perspective".to_string(),
-        func: shae_mat4_perspective,
-    });
-    
+    map.insert(
+        "mat4_identity".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_identity".to_string(),
+            func: shae_mat4_identity,
+        },
+    );
+    map.insert(
+        "mat4_translation".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_translation".to_string(),
+            func: shae_mat4_translation,
+        },
+    );
+    map.insert(
+        "mat4_scaling".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_scaling".to_string(),
+            func: shae_mat4_scaling,
+        },
+    );
+    map.insert(
+        "mat4_rotation_x".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_rotation_x".to_string(),
+            func: shae_mat4_rotation_x,
+        },
+    );
+    map.insert(
+        "mat4_rotation_y".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_rotation_y".to_string(),
+            func: shae_mat4_rotation_y,
+        },
+    );
+    map.insert(
+        "mat4_rotation_z".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_rotation_z".to_string(),
+            func: shae_mat4_rotation_z,
+        },
+    );
+    map.insert(
+        "mat4_perspective".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_perspective".to_string(),
+            func: shae_mat4_perspective,
+        },
+    );
+
     // Ergonomic Matrix & Math Aliases
-    map.insert("look_at".to_string(), Value::Builtin {
-        name: "math3d.look_at".to_string(),
-        func: shae_mat4_look_at,
-    });
-    map.insert("perspective".to_string(), Value::Builtin {
-        name: "math3d.perspective".to_string(),
-        func: shae_mat4_perspective,
-    });
-    map.insert("translation".to_string(), Value::Builtin {
-        name: "math3d.translation".to_string(),
-        func: shae_mat4_translation,
-    });
-    map.insert("scaling".to_string(), Value::Builtin {
-        name: "math3d.scaling".to_string(),
-        func: shae_mat4_scaling,
-    });
-    map.insert("identity".to_string(), Value::Builtin {
-        name: "math3d.identity".to_string(),
-        func: shae_mat4_identity,
-    });
-    map.insert("mat4_look_at".to_string(), Value::Builtin {
-        name: "math3d.mat4_look_at".to_string(),
-        func: shae_mat4_look_at,
-    });
-    map.insert("mat4_mul".to_string(), Value::Builtin {
-        name: "math3d.mat4_mul".to_string(),
-        func: shae_mat4_mul,
-    });
-    map.insert("mat4_transform_point".to_string(), Value::Builtin {
-        name: "math3d.mat4_transform_point".to_string(),
-        func: shae_mat4_transform_point,
-    });
-    map.insert("mat4_inverse".to_string(), Value::Builtin {
-        name: "math3d.mat4_inverse".to_string(),
-        func: shae_mat4_inverse,
-    });
+    map.insert(
+        "look_at".to_string(),
+        Value::Builtin {
+            name: "math3d.look_at".to_string(),
+            func: shae_mat4_look_at,
+        },
+    );
+    map.insert(
+        "perspective".to_string(),
+        Value::Builtin {
+            name: "math3d.perspective".to_string(),
+            func: shae_mat4_perspective,
+        },
+    );
+    map.insert(
+        "translation".to_string(),
+        Value::Builtin {
+            name: "math3d.translation".to_string(),
+            func: shae_mat4_translation,
+        },
+    );
+    map.insert(
+        "scaling".to_string(),
+        Value::Builtin {
+            name: "math3d.scaling".to_string(),
+            func: shae_mat4_scaling,
+        },
+    );
+    map.insert(
+        "identity".to_string(),
+        Value::Builtin {
+            name: "math3d.identity".to_string(),
+            func: shae_mat4_identity,
+        },
+    );
+    map.insert(
+        "mat4_look_at".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_look_at".to_string(),
+            func: shae_mat4_look_at,
+        },
+    );
+    map.insert(
+        "mat4_mul".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_mul".to_string(),
+            func: shae_mat4_mul,
+        },
+    );
+    map.insert(
+        "mat4_transform_point".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_transform_point".to_string(),
+            func: shae_mat4_transform_point,
+        },
+    );
+    map.insert(
+        "mat4_inverse".to_string(),
+        Value::Builtin {
+            name: "math3d.mat4_inverse".to_string(),
+            func: shae_mat4_inverse,
+        },
+    );
 
     // Quaternions
-    map.insert("quat_from_axis_angle".to_string(), Value::Builtin {
-        name: "math3d.quat_from_axis_angle".to_string(),
-        func: shae_quat_from_axis_angle,
-    });
-    map.insert("quat_slerp".to_string(), Value::Builtin {
-        name: "math3d.quat_slerp".to_string(),
-        func: shae_quat_slerp,
-    });
-    map.insert("quat_to_mat4".to_string(), Value::Builtin {
-        name: "math3d.quat_to_mat4".to_string(),
-        func: shae_quat_to_mat4,
-    });
+    map.insert(
+        "quat_from_axis_angle".to_string(),
+        Value::Builtin {
+            name: "math3d.quat_from_axis_angle".to_string(),
+            func: shae_quat_from_axis_angle,
+        },
+    );
+    map.insert(
+        "quat_slerp".to_string(),
+        Value::Builtin {
+            name: "math3d.quat_slerp".to_string(),
+            func: shae_quat_slerp,
+        },
+    );
+    map.insert(
+        "quat_to_mat4".to_string(),
+        Value::Builtin {
+            name: "math3d.quat_to_mat4".to_string(),
+            func: shae_quat_to_mat4,
+        },
+    );
 
     // Ray & Intersection
-    map.insert("ray".to_string(), Value::Builtin {
-        name: "math3d.ray".to_string(),
-        func: shae_ray,
-    });
-    map.insert("ray_intersect_triangle".to_string(), Value::Builtin {
-        name: "math3d.ray_intersect_triangle".to_string(),
-        func: shae_ray_intersect_triangle,
-    });
-    map.insert("ray_intersect_aabb".to_string(), Value::Builtin {
-        name: "math3d.ray_intersect_aabb".to_string(),
-        func: shae_ray_intersect_aabb,
-    });
+    map.insert(
+        "ray".to_string(),
+        Value::Builtin {
+            name: "math3d.ray".to_string(),
+            func: shae_ray,
+        },
+    );
+    map.insert(
+        "ray_intersect_triangle".to_string(),
+        Value::Builtin {
+            name: "math3d.ray_intersect_triangle".to_string(),
+            func: shae_ray_intersect_triangle,
+        },
+    );
+    map.insert(
+        "ray_intersect_aabb".to_string(),
+        Value::Builtin {
+            name: "math3d.ray_intersect_aabb".to_string(),
+            func: shae_ray_intersect_aabb,
+        },
+    );
 
     Value::Map(Arc::new(RwLock::new(map)))
 }
@@ -828,33 +1056,53 @@ fn shae_vec3_dot(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Va
     Ok(Value::Float(v1.dot(&v2)))
 }
 
-fn shae_vec3_cross(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_vec3_cross(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.vec3_cross", 2, &args, span)?;
     let v1 = Vec3::from_shae_value(&args[0], "math3d.vec3_cross", span)?;
     let v2 = Vec3::from_shae_value(&args[1], "math3d.vec3_cross", span)?;
     Ok(v1.cross(&v2).to_shae_value())
 }
 
-fn shae_vec3_length(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_vec3_length(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.vec3_length", 1, &args, span)?;
     let v = Vec3::from_shae_value(&args[0], "math3d.vec3_length", span)?;
     Ok(Value::Float(v.length()))
 }
 
-fn shae_vec3_normalize(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_vec3_normalize(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.vec3_normalize", 1, &args, span)?;
     let v = Vec3::from_shae_value(&args[0], "math3d.vec3_normalize", span)?;
     Ok(v.normalize().to_shae_value())
 }
 
-fn shae_vec3_distance(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_vec3_distance(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.vec3_distance", 2, &args, span)?;
     let v1 = Vec3::from_shae_value(&args[0], "math3d.vec3_distance", span)?;
     let v2 = Vec3::from_shae_value(&args[1], "math3d.vec3_distance", span)?;
     Ok(Value::Float(v1.distance(&v2)))
 }
 
-fn shae_vec3_lerp(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_vec3_lerp(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.vec3_lerp", 3, &args, span)?;
     let v1 = Vec3::from_shae_value(&args[0], "math3d.vec3_lerp", span)?;
     let v2 = Vec3::from_shae_value(&args[1], "math3d.vec3_lerp", span)?;
@@ -862,11 +1110,19 @@ fn shae_vec3_lerp(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<V
     Ok(v1.lerp(&v2, t).to_shae_value())
 }
 
-fn shae_mat4_identity(_ev: &mut Evaluator, _args: Vec<Value>, _span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_identity(
+    _ev: &mut Evaluator,
+    _args: Vec<Value>,
+    _span: Span,
+) -> Result<Value, RuntimeError> {
     Ok(Mat4::identity().to_shae_value())
 }
 
-fn shae_mat4_translation(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_translation(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_translation", 3, &args, span)?;
     let x = to_f64(&args[0], "math3d.mat4_translation", span)?;
     let y = to_f64(&args[1], "math3d.mat4_translation", span)?;
@@ -874,7 +1130,11 @@ fn shae_mat4_translation(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     Ok(Mat4::translation(x, y, z).to_shae_value())
 }
 
-fn shae_mat4_scaling(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_scaling(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_scaling", 3, &args, span)?;
     let x = to_f64(&args[0], "math3d.mat4_scaling", span)?;
     let y = to_f64(&args[1], "math3d.mat4_scaling", span)?;
@@ -882,25 +1142,41 @@ fn shae_mat4_scaling(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     Ok(Mat4::scaling(x, y, z).to_shae_value())
 }
 
-fn shae_mat4_rotation_x(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_rotation_x(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_rotation_x", 1, &args, span)?;
     let rad = to_f64(&args[0], "math3d.mat4_rotation_x", span)?;
     Ok(Mat4::rotation_x(rad).to_shae_value())
 }
 
-fn shae_mat4_rotation_y(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_rotation_y(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_rotation_y", 1, &args, span)?;
     let rad = to_f64(&args[0], "math3d.mat4_rotation_y", span)?;
     Ok(Mat4::rotation_y(rad).to_shae_value())
 }
 
-fn shae_mat4_rotation_z(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_rotation_z(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_rotation_z", 1, &args, span)?;
     let rad = to_f64(&args[0], "math3d.mat4_rotation_z", span)?;
     Ok(Mat4::rotation_z(rad).to_shae_value())
 }
 
-fn shae_mat4_perspective(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_perspective(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_perspective", 4, &args, span)?;
     let fov = to_f64(&args[0], "math3d.mat4_perspective", span)?;
     let aspect = to_f64(&args[1], "math3d.mat4_perspective", span)?;
@@ -909,7 +1185,11 @@ fn shae_mat4_perspective(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     Ok(Mat4::perspective(fov, aspect, near, far).to_shae_value())
 }
 
-fn shae_mat4_look_at(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_look_at(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_look_at", 3, &args, span)?;
     let eye = Vec3::from_shae_value(&args[0], "math3d.mat4_look_at", span)?;
     let target = Vec3::from_shae_value(&args[1], "math3d.mat4_look_at", span)?;
@@ -924,14 +1204,22 @@ fn shae_mat4_mul(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Va
     Ok(m1.mul(&m2).to_shae_value())
 }
 
-fn shae_mat4_transform_point(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_transform_point(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_transform_point", 2, &args, span)?;
     let m = Mat4::from_shae_value(&args[0], "math3d.mat4_transform_point", span)?;
     let p = Vec3::from_shae_value(&args[1], "math3d.mat4_transform_point", span)?;
     Ok(m.transform_point(&p).to_shae_value())
 }
 
-fn shae_mat4_inverse(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_mat4_inverse(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.mat4_inverse", 1, &args, span)?;
     let m = Mat4::from_shae_value(&args[0], "math3d.mat4_inverse", span)?;
     match m.inverse() {
@@ -940,14 +1228,22 @@ fn shae_mat4_inverse(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     }
 }
 
-fn shae_quat_from_axis_angle(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_quat_from_axis_angle(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.quat_from_axis_angle", 2, &args, span)?;
     let axis = Vec3::from_shae_value(&args[0], "math3d.quat_from_axis_angle", span)?;
     let rad = to_f64(&args[1], "math3d.quat_from_axis_angle", span)?;
     Ok(Quat::from_axis_angle(&axis, rad).to_shae_value())
 }
 
-fn shae_quat_slerp(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_quat_slerp(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.quat_slerp", 3, &args, span)?;
     let q1 = match &args[0] {
         Value::Map(m) => {
@@ -977,7 +1273,11 @@ fn shae_quat_slerp(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(q1.slerp(&q2, t).to_shae_value())
 }
 
-fn shae_quat_to_mat4(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_quat_to_mat4(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.quat_to_mat4", 1, &args, span)?;
     let q = match &args[0] {
         Value::Map(m) => {
@@ -1006,14 +1306,25 @@ fn shae_ray(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, 
     Ok(Value::Map(Arc::new(RwLock::new(map))))
 }
 
-fn shae_ray_intersect_triangle(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_ray_intersect_triangle(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.ray_intersect_triangle", 4, &args, span)?;
     let (origin, dir) = match &args[0] {
         Value::Map(m) => {
             let g = m.read().unwrap();
-            let o = g.get("origin").ok_or_else(|| RuntimeError::new("ray must have origin".to_string()).at(span))?;
-            let d = g.get("direction").ok_or_else(|| RuntimeError::new("ray must have direction".to_string()).at(span))?;
-            (Vec3::from_shae_value(o, "ray.origin", span)?, Vec3::from_shae_value(d, "ray.direction", span)?)
+            let o = g
+                .get("origin")
+                .ok_or_else(|| RuntimeError::new("ray must have origin".to_string()).at(span))?;
+            let d = g
+                .get("direction")
+                .ok_or_else(|| RuntimeError::new("ray must have direction".to_string()).at(span))?;
+            (
+                Vec3::from_shae_value(o, "ray.origin", span)?,
+                Vec3::from_shae_value(d, "ray.direction", span)?,
+            )
         }
         _ => return Err(RuntimeError::new("expected ray map".to_string()).at(span)),
     };
@@ -1041,14 +1352,25 @@ fn shae_ray_intersect_triangle(_ev: &mut Evaluator, args: Vec<Value>, span: Span
     }
 }
 
-fn shae_ray_intersect_aabb(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn shae_ray_intersect_aabb(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("math3d.ray_intersect_aabb", 3, &args, span)?;
     let (origin, dir) = match &args[0] {
         Value::Map(m) => {
             let g = m.read().unwrap();
-            let o = g.get("origin").ok_or_else(|| RuntimeError::new("ray must have origin".to_string()).at(span))?;
-            let d = g.get("direction").ok_or_else(|| RuntimeError::new("ray must have direction".to_string()).at(span))?;
-            (Vec3::from_shae_value(o, "ray.origin", span)?, Vec3::from_shae_value(d, "ray.direction", span)?)
+            let o = g
+                .get("origin")
+                .ok_or_else(|| RuntimeError::new("ray must have origin".to_string()).at(span))?;
+            let d = g
+                .get("direction")
+                .ok_or_else(|| RuntimeError::new("ray must have direction".to_string()).at(span))?;
+            (
+                Vec3::from_shae_value(o, "ray.origin", span)?,
+                Vec3::from_shae_value(d, "ray.direction", span)?,
+            )
         }
         _ => return Err(RuntimeError::new("expected ray map".to_string()).at(span)),
     };
@@ -1103,7 +1425,9 @@ mod tests {
         let transformed = t.transform_point(&p);
         assert_eq!(transformed, Vec3::new(11.0, -3.0, 5.0));
 
-        let inv = t.inverse().expect("translation matrix should be invertible");
+        let inv = t
+            .inverse()
+            .expect("translation matrix should be invertible");
         let restored = inv.transform_point(&transformed);
         assert!((restored.x - p.x).abs() < 1e-10);
         assert!((restored.y - p.y).abs() < 1e-10);

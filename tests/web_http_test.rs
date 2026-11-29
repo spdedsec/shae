@@ -15,7 +15,11 @@ fn run_both(label: &str, script: &str, expected: Value) {
     let ev_res = shae::run(script).unwrap_or_else(|e| {
         panic!("[{}] AST Evaluator failed: {}", label, e);
     });
-    assert_eq!(ev_res, expected, "[{}] AST Evaluator result mismatch", label);
+    assert_eq!(
+        ev_res, expected,
+        "[{}] AST Evaluator result mismatch",
+        label
+    );
 
     let vm_res = shae::run_vm(script).unwrap_or_else(|e| {
         panic!("[{}] Bytecode VM failed: {}", label, e);
@@ -33,15 +37,17 @@ fn test_h1_pool_reuse_stale_retry_pipelining_and_head() {
     let stop_srv = stop_flag.clone();
 
     let srv_thread = thread::spawn(move || {
-        use shae::web_http::{parse_h1_request, serialize_h1_response, BufStream, H1Limits, WireResponse};
-        let mut conn_num = 0usize;
-        for stream_res in listener.incoming() {
+        use shae::web_http::{
+            BufStream, H1Limits, WireResponse, parse_h1_request, serialize_h1_response,
+        };
+        for (conn_num, stream_res) in listener.incoming().enumerate() {
             if stop_srv.load(std::sync::atomic::Ordering::SeqCst) {
                 break;
             }
-            let Ok(stream) = stream_res else { break; };
-            conn_num += 1;
-            let current_conn = conn_num;
+            let Ok(stream) = stream_res else {
+                break;
+            };
+            let current_conn = conn_num + 1;
             let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
             let mut bs = BufStream::new(stream);
             loop {
@@ -107,34 +113,68 @@ fn test_h1_pool_reuse_stale_retry_pipelining_and_head() {
 
     // 1. Stale connection eviction + retry test
     let r1 = pool
-        .request("GET", &format!("{}/close-after-first", base), &IndexMap::new(), &[], false, false)
+        .request(
+            "GET",
+            &format!("{}/close-after-first", base),
+            &IndexMap::new(),
+            &[],
+            false,
+            false,
+        )
         .unwrap();
     assert_eq!(r1.body, b"first");
     // Give server thread time to close conn 1 so pooled socket becomes stale (EOF)
     thread::sleep(Duration::from_millis(60));
     let r2 = pool
-        .request("GET", &format!("{}/after-stale", base), &IndexMap::new(), &[], false, false)
+        .request(
+            "GET",
+            &format!("{}/after-stale", base),
+            &IndexMap::new(),
+            &[],
+            false,
+            false,
+        )
         .unwrap();
     assert_eq!(r2.body, b"ok:/after-stale:conn2");
 
     // 2. Keep-alive pool reuse (conn2 reused)
     let r3 = pool
-        .request("GET", &format!("{}/reuse1", base), &IndexMap::new(), &[], false, false)
+        .request(
+            "GET",
+            &format!("{}/reuse1", base),
+            &IndexMap::new(),
+            &[],
+            false,
+            false,
+        )
         .unwrap();
     assert_eq!(r3.body, b"ok:/reuse1:conn2");
 
     let stats = pool.stats_map();
     if let Value::Map(m) = stats {
         let g = m.read().unwrap();
-        let hits = match g.get("hits") { Some(Value::Int(n)) => *n, _ => 0 };
-        let stale = match g.get("stale_evictions") { Some(Value::Int(n)) => *n, _ => 0 };
+        let hits = match g.get("hits") {
+            Some(Value::Int(n)) => *n,
+            _ => 0,
+        };
+        let stale = match g.get("stale_evictions") {
+            Some(Value::Int(n)) => *n,
+            _ => 0,
+        };
         assert!(hits >= 1, "Expected pool hits >= 1, got {}", hits);
         assert!(stale >= 1, "Expected stale_evictions >= 1, got {}", stale);
     }
 
     // 3. HEAD response with Content-Length: 1234 must read 0 body bytes and keep connection healthy!
     let r_head = pool
-        .request("HEAD", &format!("{}/head-check", base), &IndexMap::new(), &[], false, false)
+        .request(
+            "HEAD",
+            &format!("{}/head-check", base),
+            &IndexMap::new(),
+            &[],
+            false,
+            false,
+        )
         .unwrap();
     assert_eq!(r_head.status, 200);
     assert!(r_head.body.is_empty());
@@ -143,19 +183,36 @@ fn test_h1_pool_reuse_stale_retry_pipelining_and_head() {
     let mut exp_hdr = IndexMap::new();
     exp_hdr.insert("expect".to_string(), vec!["100-continue".to_string()]);
     let r_echo = pool
-        .request("POST", &format!("{}/echo", base), &exp_hdr, b"hello-100-continue", false, false)
+        .request(
+            "POST",
+            &format!("{}/echo", base),
+            &exp_hdr,
+            b"hello-100-continue",
+            false,
+            false,
+        )
         .unwrap();
     assert_eq!(r_echo.body, b"hello-100-continue");
 
     // 5. True HTTP/1.1 pipelining (5 requests back-to-back on 1 socket)
     let pipe_reqs: Vec<_> = (0..5)
-        .map(|i| ("GET".to_string(), format!("/pipe/{}", i), IndexMap::new(), Vec::new()))
+        .map(|i| {
+            (
+                "GET".to_string(),
+                format!("/pipe/{}", i),
+                IndexMap::new(),
+                Vec::new(),
+            )
+        })
         .collect();
     let pipe_resps = pool.pipeline(&base, &pipe_reqs, false).unwrap();
     assert_eq!(pipe_resps.len(), 5);
     for (i, pr) in pipe_resps.iter().enumerate() {
         assert_eq!(pr.status, 200);
-        assert_eq!(String::from_utf8_lossy(&pr.body), format!("ok:/pipe/{}:conn2", i));
+        assert_eq!(
+            String::from_utf8_lossy(&pr.body),
+            format!("ok:/pipe/{}:conn2", i)
+        );
     }
 
     stop_flag.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -456,16 +513,28 @@ let qdec = qpack_decode(qp)
     );
 }
 
-
-fn spawn_shae_server_with_handshake(script_template: &str) -> (String, std::path::PathBuf, std::path::PathBuf, thread::JoinHandle<()>) {
+fn spawn_shae_server_with_handshake(
+    script_template: &str,
+) -> (
+    String,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    thread::JoinHandle<()>,
+) {
     let tmp_dir = std::env::temp_dir().join(format!("shae_web_http_it_{}", fastrand::u64(..)));
     std::fs::create_dir_all(&tmp_dir).unwrap();
     let addr_file = tmp_dir.join("addr.txt");
     let stop_file = tmp_dir.join("stop.flag");
 
     let script = script_template
-        .replace("__ADDR_FILE__", &format!("{:?}", addr_file.to_string_lossy()))
-        .replace("__STOP_FILE__", &format!("{:?}", stop_file.to_string_lossy()));
+        .replace(
+            "__ADDR_FILE__",
+            &format!("{:?}", addr_file.to_string_lossy()),
+        )
+        .replace(
+            "__STOP_FILE__",
+            &format!("{:?}", stop_file.to_string_lossy()),
+        );
 
     let jh = thread::spawn(move || {
         shae::run_vm(&script).expect("Shae server script failed");
@@ -479,7 +548,10 @@ fn spawn_shae_server_with_handshake(script_template: &str) -> (String, std::path
                 break trimmed;
             }
         }
-        assert!(start.elapsed() < Duration::from_secs(10), "Timed out waiting for Shae server addr");
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "Timed out waiting for Shae server addr"
+        );
         thread::sleep(Duration::from_millis(10));
     };
 
@@ -488,8 +560,8 @@ fn spawn_shae_server_with_handshake(script_template: &str) -> (String, std::path
 
 #[test]
 fn test_h1_mid_body_timeout_does_not_desync_or_smuggle() {
+    use shae::web_http::{BufStream, H1Limits, parse_h1_response};
     use std::io::Write;
-    use shae::web_http::{parse_h1_response, BufStream, H1Limits};
 
     let (addr, stop_file, tmp_dir, jh) = spawn_shae_server_with_handshake(
         r#"
@@ -510,7 +582,9 @@ srv.stop()
     );
 
     let mut stream = TcpStream::connect(&addr).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
 
     let smuggled_body = b"GET /smuggle HTTP/1.1\r\nHost: localhost\r\n\r\n";
     let head = format!(
@@ -574,11 +648,15 @@ srv.stop()
 "#,
     );
 
-    let conn = std::sync::Arc::new(H2ClientConn::connect(&format!("http://{}", addr), false, None).unwrap());
+    let conn = std::sync::Arc::new(
+        H2ClientConn::connect(&format!("http://{}", addr), false, None).unwrap(),
+    );
     let slow_conn = conn.clone();
     let slow_t = thread::spawn(move || {
         let t0 = Instant::now();
-        let r = slow_conn.request("GET", "/slow", &IndexMap::new(), b"").unwrap();
+        let r = slow_conn
+            .request("GET", "/slow", &IndexMap::new(), b"")
+            .unwrap();
         (t0.elapsed(), r.body)
     });
 
@@ -608,7 +686,11 @@ srv.stop()
 
     let (slow_dt, slow_body) = slow_t.join().unwrap();
     assert_eq!(slow_body, b"slow-done");
-    assert!(slow_dt >= Duration::from_millis(220), "slow took {:?}", slow_dt);
+    assert!(
+        slow_dt >= Duration::from_millis(220),
+        "slow took {:?}",
+        slow_dt
+    );
     assert!(
         max_fast < Duration::from_millis(160),
         "Fast streams serialized behind /slow! max_fast={:?}, slow_dt={:?}",
@@ -736,8 +818,8 @@ srv2.stop()
 
 #[test]
 fn test_h2_client_corrupt_hpack_fails_promptly_with_goaway() {
+    use shae::web_http::{H2_PREFACE, H2Frame};
     use std::io::{Read, Write};
-    use shae::web_http::{H2Frame, H2_PREFACE};
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -749,7 +831,14 @@ fn test_h2_client_corrupt_hpack_fails_promptly_with_goaway() {
         sock.read_exact(&mut preface).unwrap();
         assert_eq!(&preface, H2_PREFACE);
         // Send server SETTINGS then corrupt HPACK HEADERS (index 0 = 0x80 -> COMPRESSION_ERROR)
-        sock.write_all(&H2Frame::Settings { ack: false, params: vec![] }.encode()).unwrap();
+        sock.write_all(
+            &H2Frame::Settings {
+                ack: false,
+                params: vec![],
+            }
+            .encode(),
+        )
+        .unwrap();
         sock.write_all(
             &H2Frame::Headers {
                 stream_id: 1,
@@ -793,7 +882,10 @@ fn test_h2_client_corrupt_hpack_fails_promptly_with_goaway() {
         dt
     );
     conn.close();
-    assert!(srv_jh.join().unwrap(), "Server should receive client GOAWAY");
+    assert!(
+        srv_jh.join().unwrap(),
+        "Server should receive client GOAWAY"
+    );
 }
 
 #[test]
@@ -852,7 +944,8 @@ srv3.stop()
     map_inner.insert("x-gc".to_string(), Value::GcString(body_str));
     let gc_map_ref = vm.heap.alloc_map(map_inner);
     let _ = hdr_ref;
-    vm.globals.insert("gc_hdrs".to_string(), Value::GcMap(gc_map_ref));
+    vm.globals
+        .insert("gc_hdrs".to_string(), Value::GcMap(gc_map_ref));
 
     let prog = shae::parse_source(
         r#"
@@ -863,7 +956,12 @@ dec["x-gc"]
 "#,
     )
     .unwrap();
-    let chunk = shae::compiler::Compiler::new().compile_program(&prog).unwrap();
+    let chunk = shae::compiler::Compiler::new()
+        .compile_program(&prog)
+        .unwrap();
     let res = vm.interpret(chunk);
-    assert_eq!(res, shae::vm::InterpretResult::Ok(Value::String("gc-body-ok".into())));
+    assert_eq!(
+        res,
+        shae::vm::InterpretResult::Ok(Value::String("gc-body-ok".into()))
+    );
 }

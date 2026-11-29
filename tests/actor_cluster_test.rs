@@ -81,10 +81,10 @@ fn test_broadcast_handler(
     args: Vec<Value>,
     _sp: shae::ast::Span,
 ) -> Result<Value, shae::eval::RuntimeError> {
-    if args.len() == 2 {
-        if let Value::String(ref val) = args[1] {
-            *RECEIVED_BROADCAST.lock().unwrap() = Some(val.clone());
-        }
+    if args.len() == 2
+        && let Value::String(ref val) = args[1]
+    {
+        *RECEIVED_BROADCAST.lock().unwrap() = Some(val.clone());
     }
     Ok(Value::Null)
 }
@@ -122,11 +122,11 @@ fn test_cluster_broadcast_mesh() {
     let start = std::time::Instant::now();
     let mut got_msg = false;
     while start.elapsed() < Duration::from_millis(1500) {
-        if let Some(msg) = RECEIVED_BROADCAST.lock().unwrap().as_ref() {
-            if msg == "system_online" {
-                got_msg = true;
-                break;
-            }
+        if let Some(msg) = RECEIVED_BROADCAST.lock().unwrap().as_ref()
+            && msg == "system_online"
+        {
+            got_msg = true;
+            break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }

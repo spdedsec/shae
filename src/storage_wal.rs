@@ -19,7 +19,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
 
 fn make_crc_table() -> [u32; 256] {
     let mut table = [0u32; 256];
-    for i in 0..256 {
+    for (i, slot) in table.iter_mut().enumerate() {
         let mut c = i as u32;
         for _ in 0..8 {
             if c & 1 != 0 {
@@ -28,7 +28,7 @@ fn make_crc_table() -> [u32; 256] {
                 c >>= 1;
             }
         }
-        table[i] = c;
+        *slot = c;
     }
     table
 }
@@ -137,7 +137,10 @@ impl WalRecord {
     pub fn to_shae_value(&self) -> Value {
         let mut map = IndexMap::new();
         map.insert("lsn".to_string(), Value::Int(self.lsn as i64));
-        map.insert("type".to_string(), Value::String(self.record_type.as_str().to_string()));
+        map.insert(
+            "type".to_string(),
+            Value::String(self.record_type.as_str().to_string()),
+        );
         map.insert(
             "key".to_string(),
             Value::String(String::from_utf8_lossy(&self.key).to_string()),
@@ -176,7 +179,11 @@ impl std::fmt::Display for WalError {
             WalError::CorruptedRecord(msg) => write!(f, "WAL corrupted record: {}", msg),
             WalError::InvalidMagic => write!(f, "WAL invalid magic bytes"),
             WalError::ChecksumMismatch { expected, computed } => {
-                write!(f, "WAL CRC32 mismatch: expected {:08x}, computed {:08x}", expected, computed)
+                write!(
+                    f,
+                    "WAL CRC32 mismatch: expected {:08x}, computed {:08x}",
+                    expected, computed
+                )
             }
             WalError::NotFound(s) => write!(f, "WAL not found: {}", s),
         }
@@ -237,14 +244,22 @@ impl Wal {
 
         let (active_file, active_start_lsn, active_size) = if let Some(last_seg) = segments.last() {
             let path = &last_seg.path;
-            let file = OpenOptions::new().create(true).append(true).read(true).open(path)?;
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .read(true)
+                .open(path)?;
             let meta = file.metadata()?;
             (Some(file), last_seg.start_lsn, meta.len() as usize)
         } else {
             // First segment
             let start_lsn = 1;
             let seg_path = dir.join(format!("wal_{:016x}.seg", start_lsn));
-            let file = OpenOptions::new().create(true).append(true).read(true).open(&seg_path)?;
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .read(true)
+                .open(&seg_path)?;
             segments.push(WalSegmentMeta {
                 path: seg_path,
                 start_lsn,
@@ -267,7 +282,12 @@ impl Wal {
         })
     }
 
-    pub fn append(&mut self, record_type: WalRecordType, key: &[u8], value: &[u8]) -> Result<u64, WalError> {
+    pub fn append(
+        &mut self,
+        record_type: WalRecordType,
+        key: &[u8],
+        value: &[u8],
+    ) -> Result<u64, WalError> {
         let lsn = self.next_lsn;
         let record = WalRecord {
             lsn,
@@ -285,9 +305,10 @@ impl Wal {
             self.rotate_segment()?;
         }
 
-        let file = self.active_file.as_mut().ok_or_else(|| {
-            WalError::Io(io::Error::new(io::ErrorKind::Other, "No active WAL file"))
-        })?;
+        let file = self
+            .active_file
+            .as_mut()
+            .ok_or_else(|| WalError::Io(io::Error::other("No active WAL file")))?;
 
         file.write_all(&encoded)?;
         self.active_segment_size += encoded.len();
@@ -355,12 +376,12 @@ impl Wal {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let path = entry.path();
-            if path.is_file() {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if name.starts_with("wal_") && name.ends_with(".seg") {
-                        paths.push(path);
-                    }
-                }
+            if path.is_file()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && name.starts_with("wal_")
+                && name.ends_with(".seg")
+            {
+                paths.push(path);
             }
         }
 
@@ -425,12 +446,12 @@ impl Wal {
                 let val_len = u32::from_le_bytes(header[21..25].try_into().unwrap()) as usize;
 
                 let mut key = vec![0u8; key_len];
-                if let Err(_) = file.read_exact(&mut key) {
+                if file.read_exact(&mut key).is_err() {
                     break; // Partial write
                 }
 
                 let mut value = vec![0u8; val_len];
-                if let Err(_) = file.read_exact(&mut value) {
+                if file.read_exact(&mut value).is_err() {
                     break; // Partial write
                 }
 
@@ -545,33 +566,38 @@ pub fn build_wal_module() -> Value {
 
 fn wal_open(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
     if args.is_empty() {
-        return Err(RuntimeError::new("wal.open requires at least directory path".to_string()).at(span));
+        return Err(
+            RuntimeError::new("wal.open requires at least directory path".to_string()).at(span),
+        );
     }
 
     let dir_str = match &args[0] {
         Value::String(s) => s.clone(),
-        _ => return Err(RuntimeError::new("wal.open: expected directory string".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.open: expected directory string".to_string()).at(span),
+            );
+        }
     };
 
     let mut options = WalOptions::default();
 
-    if args.len() > 1 {
-        if let Value::Map(m) = &args[1] {
-            let map = m.read().unwrap();
-            if let Some(Value::Int(n)) = map.get("max_segment_size") {
-                if *n > 0 {
-                    options.max_segment_size = *n as usize;
-                }
-            }
-            if let Some(Value::Bool(b)) = map.get("sync_always") {
-                options.sync_always = *b;
-            }
+    if args.len() > 1
+        && let Value::Map(m) = &args[1]
+    {
+        let map = m.read().unwrap();
+        if let Some(Value::Int(n)) = map.get("max_segment_size")
+            && *n > 0
+        {
+            options.max_segment_size = *n as usize;
+        }
+        if let Some(Value::Bool(b)) = map.get("sync_always") {
+            options.sync_always = *b;
         }
     }
 
-    let wal = Wal::open(&dir_str, options).map_err(|e| {
-        RuntimeError::new(format!("wal.open failed: {}", e)).at(span)
-    })?;
+    let wal = Wal::open(&dir_str, options)
+        .map_err(|e| RuntimeError::new(format!("wal.open failed: {}", e)).at(span))?;
 
     let id = NEXT_WAL_ID.fetch_add(1, Ordering::SeqCst);
     get_wal_registry()
@@ -586,12 +612,20 @@ fn wal_append(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value
     expect_args("wal.append", 4, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("wal.append: expected wal id (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.append: expected wal id (int)".to_string()).at(span),
+            );
+        }
     };
 
     let type_str = match &args[1] {
         Value::String(s) => s.clone(),
-        _ => return Err(RuntimeError::new("wal.append: expected record type string".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.append: expected record type string".to_string()).at(span),
+            );
+        }
     };
 
     let rec_type = WalRecordType::from_str_name(&type_str).ok_or_else(|| {
@@ -605,18 +639,22 @@ fn wal_append(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value
 
     let val_bytes = match &args[3] {
         Value::String(s) => s.as_bytes().to_vec(),
-        _ => return Err(RuntimeError::new("wal.append: expected string value".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.append: expected string value".to_string()).at(span),
+            );
+        }
     };
 
     let registry = get_wal_registry().read().unwrap();
-    let wal_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("wal.append: invalid wal id {}", id)).at(span)
-    })?;
+    let wal_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("wal.append: invalid wal id {}", id)).at(span))?;
 
     let mut wal = wal_arc.lock().unwrap();
-    let lsn = wal.append(rec_type, &key_bytes, &val_bytes).map_err(|e| {
-        RuntimeError::new(format!("wal.append failed: {}", e)).at(span)
-    })?;
+    let lsn = wal
+        .append(rec_type, &key_bytes, &val_bytes)
+        .map_err(|e| RuntimeError::new(format!("wal.append failed: {}", e)).at(span))?;
 
     Ok(Value::Int(lsn as i64))
 }
@@ -639,14 +677,14 @@ fn wal_put(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, R
     };
 
     let registry = get_wal_registry().read().unwrap();
-    let wal_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("wal.put: invalid wal id {}", id)).at(span)
-    })?;
+    let wal_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("wal.put: invalid wal id {}", id)).at(span))?;
 
     let mut wal = wal_arc.lock().unwrap();
-    let lsn = wal.append(WalRecordType::Put, &key_bytes, &val_bytes).map_err(|e| {
-        RuntimeError::new(format!("wal.put failed: {}", e)).at(span)
-    })?;
+    let lsn = wal
+        .append(WalRecordType::Put, &key_bytes, &val_bytes)
+        .map_err(|e| RuntimeError::new(format!("wal.put failed: {}", e)).at(span))?;
 
     Ok(Value::Int(lsn as i64))
 }
@@ -655,7 +693,11 @@ fn wal_delete(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value
     expect_args("wal.delete", 2, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("wal.delete: expected wal id (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.delete: expected wal id (int)".to_string()).at(span),
+            );
+        }
     };
 
     let key_bytes = match &args[1] {
@@ -664,28 +706,40 @@ fn wal_delete(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value
     };
 
     let registry = get_wal_registry().read().unwrap();
-    let wal_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("wal.delete: invalid wal id {}", id)).at(span)
-    })?;
+    let wal_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("wal.delete: invalid wal id {}", id)).at(span))?;
 
     let mut wal = wal_arc.lock().unwrap();
-    let lsn = wal.append(WalRecordType::Delete, &key_bytes, &[]).map_err(|e| {
-        RuntimeError::new(format!("wal.delete failed: {}", e)).at(span)
-    })?;
+    let lsn = wal
+        .append(WalRecordType::Delete, &key_bytes, &[])
+        .map_err(|e| RuntimeError::new(format!("wal.delete failed: {}", e)).at(span))?;
 
     Ok(Value::Int(lsn as i64))
 }
 
-fn wal_checkpoint(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn wal_checkpoint(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("wal.checkpoint", 2, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("wal.checkpoint: expected wal id (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.checkpoint: expected wal id (int)".to_string()).at(span),
+            );
+        }
     };
 
     let meta = match &args[1] {
         Value::String(s) => s.as_bytes().to_vec(),
-        _ => return Err(RuntimeError::new("wal.checkpoint: expected meta string".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.checkpoint: expected meta string".to_string()).at(span),
+            );
+        }
     };
 
     let registry = get_wal_registry().read().unwrap();
@@ -694,9 +748,9 @@ fn wal_checkpoint(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<V
     })?;
 
     let mut wal = wal_arc.lock().unwrap();
-    let lsn = wal.append(WalRecordType::Checkpoint, b"checkpoint", &meta).map_err(|e| {
-        RuntimeError::new(format!("wal.checkpoint failed: {}", e)).at(span)
-    })?;
+    let lsn = wal
+        .append(WalRecordType::Checkpoint, b"checkpoint", &meta)
+        .map_err(|e| RuntimeError::new(format!("wal.checkpoint failed: {}", e)).at(span))?;
 
     Ok(Value::Int(lsn as i64))
 }
@@ -709,12 +763,13 @@ fn wal_sync(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, 
     };
 
     let registry = get_wal_registry().read().unwrap();
-    let wal_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("wal.sync: invalid wal id {}", id)).at(span)
-    })?;
+    let wal_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("wal.sync: invalid wal id {}", id)).at(span))?;
 
     let mut wal = wal_arc.lock().unwrap();
-    wal.sync().map_err(|e| RuntimeError::new(format!("wal.sync failed: {}", e)).at(span))?;
+    wal.sync()
+        .map_err(|e| RuntimeError::new(format!("wal.sync failed: {}", e)).at(span))?;
 
     Ok(Value::Bool(true))
 }
@@ -723,13 +778,16 @@ fn wal_close(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
     expect_args("wal.close", 1, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("wal.close: expected wal id (int)".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new("wal.close: expected wal id (int)".to_string()).at(span));
+        }
     };
 
     let mut registry = get_wal_registry().write().unwrap();
     if let Some(wal_arc) = registry.remove(&id) {
         let mut wal = wal_arc.lock().unwrap();
-        wal.close().map_err(|e| RuntimeError::new(format!("wal.close failed: {}", e)).at(span))?;
+        wal.close()
+            .map_err(|e| RuntimeError::new(format!("wal.close failed: {}", e)).at(span))?;
         Ok(Value::Bool(true))
     } else {
         Ok(Value::Bool(false))
@@ -740,12 +798,15 @@ fn wal_recover(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Valu
     expect_args("wal.recover", 1, &args, span)?;
     let dir_str = match &args[0] {
         Value::String(s) => s.clone(),
-        _ => return Err(RuntimeError::new("wal.recover: expected directory string".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.recover: expected directory string".to_string()).at(span),
+            );
+        }
     };
 
-    let (records, _next_lsn) = Wal::recover(&dir_str).map_err(|e| {
-        RuntimeError::new(format!("wal.recover failed: {}", e)).at(span)
-    })?;
+    let (records, _next_lsn) = Wal::recover(&dir_str)
+        .map_err(|e| RuntimeError::new(format!("wal.recover failed: {}", e)).at(span))?;
 
     let values: Vec<Value> = records.iter().map(|r| r.to_shae_value()).collect();
     Ok(Value::Array(Arc::new(RwLock::new(values))))
@@ -755,23 +816,29 @@ fn wal_purge(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
     expect_args("wal.purge", 2, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("wal.purge: expected wal id (int)".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new("wal.purge: expected wal id (int)".to_string()).at(span));
+        }
     };
 
     let min_lsn = match &args[1] {
         Value::Int(i) => *i as u64,
-        _ => return Err(RuntimeError::new("wal.purge: expected min_lsn (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("wal.purge: expected min_lsn (int)".to_string()).at(span),
+            );
+        }
     };
 
     let registry = get_wal_registry().read().unwrap();
-    let wal_arc = registry.get(&id).ok_or_else(|| {
-        RuntimeError::new(format!("wal.purge: invalid wal id {}", id)).at(span)
-    })?;
+    let wal_arc = registry
+        .get(&id)
+        .ok_or_else(|| RuntimeError::new(format!("wal.purge: invalid wal id {}", id)).at(span))?;
 
     let mut wal = wal_arc.lock().unwrap();
-    let pruned = wal.purge_before(min_lsn).map_err(|e| {
-        RuntimeError::new(format!("wal.purge failed: {}", e)).at(span)
-    })?;
+    let pruned = wal
+        .purge_before(min_lsn)
+        .map_err(|e| RuntimeError::new(format!("wal.purge failed: {}", e)).at(span))?;
 
     Ok(Value::Int(pruned as i64))
 }
@@ -788,7 +855,12 @@ mod tests {
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(prefix: &str) -> Self {
-            let p = std::env::temp_dir().join(format!("{}_{}_{}", prefix, std::process::id(), fastrand::u64(..)));
+            let p = std::env::temp_dir().join(format!(
+                "{}_{}_{}",
+                prefix,
+                std::process::id(),
+                fastrand::u64(..)
+            ));
             let _ = std::fs::create_dir_all(&p);
             TempDir(p)
         }
@@ -802,11 +874,13 @@ mod tests {
         }
     }
 
-
     #[test]
     fn test_crc32_accuracy() {
         assert_eq!(crc32(b"123456789"), 0xCBF43926);
-        assert_eq!(crc32(b"shae-fast-systems-language"), crc32(b"shae-fast-systems-language"));
+        assert_eq!(
+            crc32(b"shae-fast-systems-language"),
+            crc32(b"shae-fast-systems-language")
+        );
         assert_ne!(crc32(b"shae1"), crc32(b"shae2"));
     }
 
@@ -817,10 +891,14 @@ mod tests {
 
         {
             let mut wal = Wal::open(&wal_dir, WalOptions::default()).unwrap();
-            let lsn1 = wal.append(WalRecordType::Put, b"user:101", b"Alice").unwrap();
+            let lsn1 = wal
+                .append(WalRecordType::Put, b"user:101", b"Alice")
+                .unwrap();
             let lsn2 = wal.append(WalRecordType::Put, b"user:102", b"Bob").unwrap();
             let lsn3 = wal.append(WalRecordType::Delete, b"user:101", b"").unwrap();
-            let lsn4 = wal.append(WalRecordType::Checkpoint, b"cp", b"snapshot_0").unwrap();
+            let lsn4 = wal
+                .append(WalRecordType::Checkpoint, b"cp", b"snapshot_0")
+                .unwrap();
 
             assert_eq!(lsn1, 1);
             assert_eq!(lsn2, 2);
@@ -857,15 +935,18 @@ mod tests {
         let dir = TempDir::new("shae_wal");
         let wal_dir = dir.path().join("wal_rot_test");
 
-        let mut opts = WalOptions::default();
-        opts.max_segment_size = 120; // Force rotation after ~2 records
+        let opts = WalOptions {
+            max_segment_size: 120, // Force rotation after ~2 records
+            ..WalOptions::default()
+        };
 
         {
             let mut wal = Wal::open(&wal_dir, opts).unwrap();
             for i in 1..=10 {
                 let key = format!("key_{}", i);
                 let val = format!("value_data_{:08}", i);
-                wal.append(WalRecordType::Put, key.as_bytes(), val.as_bytes()).unwrap();
+                wal.append(WalRecordType::Put, key.as_bytes(), val.as_bytes())
+                    .unwrap();
             }
             assert!(wal.segments.len() > 1, "Segments should have rotated");
 
@@ -878,7 +959,7 @@ mod tests {
 
         let (records, next_lsn) = Wal::recover(&wal_dir).unwrap();
         assert_eq!(next_lsn, 11);
-        assert!(records.len() > 0);
+        assert!(!records.is_empty());
     }
 
     #[test]

@@ -78,10 +78,11 @@ fn coerce_value(val_str: &str, typed: bool) -> Value {
     if let Ok(n) = trimmed.parse::<i64>() {
         return Value::Int(n);
     }
-    if let Ok(f) = trimmed.parse::<f64>() {
-        if f.is_finite() && trimmed.contains('.') {
-            return Value::Float(f);
-        }
+    if let Ok(f) = trimmed.parse::<f64>()
+        && f.is_finite()
+        && trimmed.contains('.')
+    {
+        return Value::Float(f);
     }
 
     Value::String(val_str.to_string())

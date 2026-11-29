@@ -90,7 +90,7 @@ pub fn generate_key() -> String {
     for b in &mut nonce {
         *b = fastrand::u8(..);
     }
-    BASE64_STANDARD.encode(&nonce)
+    BASE64_STANDARD.encode(nonce)
 }
 
 /// Parses a WebSocket URL into `(host, port, path)`.
@@ -192,13 +192,11 @@ pub fn perform_client_handshake(
         if trimmed
             .to_ascii_lowercase()
             .starts_with("sec-websocket-accept:")
+            && let Some((_, val)) = line.split_once(':')
+            && val.trim() == expected_accept
         {
-            if let Some((_, val)) = line.split_once(':') {
-                if val.trim() == expected_accept {
-                    found_accept = true;
-                    break;
-                }
-            }
+            found_accept = true;
+            break;
         }
     }
 
@@ -247,11 +245,10 @@ pub fn perform_server_handshake(stream: &mut TcpStream) -> Result<(String, Strin
         if trimmed
             .to_ascii_lowercase()
             .starts_with("sec-websocket-key:")
+            && let Some((_, val)) = line.split_once(':')
         {
-            if let Some((_, val)) = line.split_once(':') {
-                key = Some(val.trim().to_string());
-                break;
-            }
+            key = Some(val.trim().to_string());
+            break;
         }
     }
 
@@ -832,10 +829,10 @@ impl WsServer {
                     }
                 }
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    if let Some(t) = timeout {
-                        if start.elapsed() >= t {
-                            return Ok(None);
-                        }
+                    if let Some(t) = timeout
+                        && start.elapsed() >= t
+                    {
+                        return Ok(None);
                     }
                     std::thread::sleep(Duration::from_millis(2));
                 }
@@ -1131,7 +1128,7 @@ pub fn eval_ws_conn_method(
         "channel" | "events" => {
             let ch = ws_get_or_create_channel(conn_id).map_err(|e| e.at(span))?;
             Ok(Value::Channel(ch))
-        },
+        }
         _ => Err(
             RuntimeError::new(format!("Method '{}' not found on WsConnection", method)).at(span),
         ),
@@ -1588,7 +1585,9 @@ pub fn ws_server_close(
 }
 
 pub fn ws_get_or_create_channel(id: u64) -> Result<Arc<crate::channel::Channel>, RuntimeError> {
-    static CHANNELS: std::sync::OnceLock<std::sync::RwLock<std::collections::HashMap<u64, Arc<crate::channel::Channel>>>> = std::sync::OnceLock::new();
+    static CHANNELS: std::sync::OnceLock<
+        std::sync::RwLock<std::collections::HashMap<u64, Arc<crate::channel::Channel>>>,
+    > = std::sync::OnceLock::new();
     let map = CHANNELS.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()));
     {
         let guard = map.read().unwrap();
@@ -1596,14 +1595,16 @@ pub fn ws_get_or_create_channel(id: u64) -> Result<Arc<crate::channel::Channel>,
             return Ok(ch.clone());
         }
     }
-    let conn = get_connection(id).ok_or_else(|| {
-        RuntimeError::new(format!("WebSocket connection #{} not found", id))
-    })?;
+    let conn = get_connection(id)
+        .ok_or_else(|| RuntimeError::new(format!("WebSocket connection #{} not found", id)))?;
     let ch = crate::channel::Channel::new(Some(64));
     let ch_clone = ch.clone();
     let conn_clone = conn.clone();
     std::thread::spawn(move || {
-        while conn_clone.is_open.load(std::sync::atomic::Ordering::Relaxed) {
+        while conn_clone
+            .is_open
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
             match conn_clone.recv(Some(100)) {
                 Ok(Some(WsMessage::Text(s))) => {
                     let _ = ch_clone.send(Value::String(s), Span::new(1, 1));

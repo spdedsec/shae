@@ -65,14 +65,12 @@ fn start_test_ide_server() -> u16 {
         // Run server for handling test requests
         let repl_evaluator =
             std::sync::Arc::new(std::sync::Mutex::new(shae::eval::Evaluator::new()));
-        for stream in listener.incoming() {
-            if let Ok(s) = stream {
-                let r = root.clone();
-                let rep = repl_evaluator.clone();
-                thread::spawn(move || {
-                    let _ = shae::ide::handle_ide_client_test(s, &r, rep);
-                });
-            }
+        for s in listener.incoming().flatten() {
+            let r = root.clone();
+            let rep = repl_evaluator.clone();
+            thread::spawn(move || {
+                let _ = shae::ide::handle_ide_client_test(s, &r, rep);
+            });
         }
     });
 
@@ -203,10 +201,12 @@ fn test_ide_api_format_and_run() {
     let (status_fmt, body_fmt) = send_http_request(port, "POST", "/api/fmt", Some(&fmt_payload));
     assert_eq!(status_fmt, 200);
     let json_fmt: JsonValue = serde_json::from_str(&body_fmt).unwrap();
-    assert!(json_fmt["formatted"]
-        .as_str()
-        .unwrap()
-        .contains("fn test(a, b)"));
+    assert!(
+        json_fmt["formatted"]
+            .as_str()
+            .unwrap()
+            .contains("fn test(a, b)")
+    );
 
     // Run
     let run_payload = serde_json::json!({
@@ -217,9 +217,11 @@ fn test_ide_api_format_and_run() {
     assert_eq!(status_run, 200);
     let json_run: JsonValue = serde_json::from_str(&body_run).unwrap();
     assert_eq!(json_run["exit_code"], 0);
-    assert!(json_run["stdout"]
-        .as_str()
-        .unwrap()
-        .contains("Studio Runner Output"));
+    assert!(
+        json_run["stdout"]
+            .as_str()
+            .unwrap()
+            .contains("Studio Runner Output")
+    );
     assert_eq!(json_run["result"], "142");
 }

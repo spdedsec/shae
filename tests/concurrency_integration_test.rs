@@ -8,7 +8,7 @@
 use serde_json::json;
 use shae::actor::ActorRef;
 use shae::ast::{Span, TypeAnnotation};
-use shae::channel::{select_run, Channel, SelectOp, SelectOutcome};
+use shae::channel::{Channel, SelectOp, SelectOutcome, select_run};
 use shae::scheduler::global_scheduler;
 use shae::value::Value;
 use shae::{run, run_vm};
@@ -24,10 +24,10 @@ fn get_os_thread_count() -> Option<usize> {
         for line in status.lines() {
             if line.starts_with("Threads:") {
                 let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    if let Ok(count) = parts[1].parse::<usize>() {
-                        return Some(count);
-                    }
+                if parts.len() >= 2
+                    && let Ok(count) = parts[1].parse::<usize>()
+                {
+                    return Some(count);
                 }
             }
         }
@@ -40,8 +40,8 @@ fn get_os_thread_count() -> Option<usize> {
 // =============================================================================
 
 /// 1. Multi-stage pipeline over typed channels executing across work-stealing workers.
-/// Stage 1 (Generator) -> Stage 2 (Transformer) -> Stage 3 (Filter) -> Stage 4 (Aggregator).
-/// Validates typed channel validation, multi-actor handover, and mathematical sum consistency.
+///    Stage 1 (Generator) -> Stage 2 (Transformer) -> Stage 3 (Filter) -> Stage 4 (Aggregator).
+///    Validates typed channel validation, multi-actor handover, and mathematical sum consistency.
 #[test]
 fn test_actor_multi_stage_pipeline_over_typed_channels() {
     const N: i64 = 500;
@@ -50,12 +50,15 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
     // Channel 1: Generator -> Transformer (typed to Int, capacity 32)
     let ch1 = Channel::new_typed(Some(32), Some(TypeAnnotation::Int));
     // Verify typed channel rejects wrong element types
-    assert!(ch1.send(Value::String("bad_type".into()), dummy_span).is_err());
+    assert!(
+        ch1.send(Value::String("bad_type".into()), dummy_span)
+            .is_err()
+    );
     assert!(ch1.send(Value::Bool(true), dummy_span).is_err());
 
     // Channel 2: Transformer -> Filter (typed to Int, capacity 32)
     let ch2 = Channel::new_typed(Some(32), Some(TypeAnnotation::Int));
-    assert!(ch2.send(Value::Float(3.14), dummy_span).is_err());
+    assert!(ch2.send(Value::Float(2.5), dummy_span).is_err());
 
     // Channel 3: Filter -> Aggregator (typed to Int, capacity 32)
     let ch3 = Channel::new_typed(Some(32), Some(TypeAnnotation::Int));
@@ -66,21 +69,32 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
     // Stage 4: Aggregator Actor
     let done_ch_clone = Arc::clone(&done_ch);
     let aggregator = ActorRef::spawn_stateful_fn(
-        Value::Array(Arc::new(std::sync::RwLock::new(vec![Value::Int(0), Value::Int(0)]))),
+        Value::Array(Arc::new(std::sync::RwLock::new(vec![
+            Value::Int(0),
+            Value::Int(0),
+        ]))),
         move |state, msg| {
-            if let Value::Int(val) = msg {
-                if let Value::Array(ref arr) = state {
-                    let mut guard = arr.write().unwrap();
-                    let current_sum = match guard[0] { Value::Int(s) => s, _ => 0 };
-                    let current_count = match guard[1] { Value::Int(c) => c, _ => 0 };
-                    let next_sum = current_sum + val;
-                    let next_count = current_count + 1;
-                    guard[0] = Value::Int(next_sum);
-                    guard[1] = Value::Int(next_count);
+            if let Value::Int(val) = msg
+                && let Value::Array(ref arr) = state
+            {
+                let mut guard = arr.write().unwrap();
+                let current_sum = match guard[0] {
+                    Value::Int(s) => s,
+                    _ => 0,
+                };
+                let current_count = match guard[1] {
+                    Value::Int(c) => c,
+                    _ => 0,
+                };
+                let next_sum = current_sum + val;
+                let next_count = current_count + 1;
+                guard[0] = Value::Int(next_sum);
+                guard[1] = Value::Int(next_count);
 
-                    if next_count == N {
-                        done_ch_clone.send(Value::Int(next_sum), dummy_span).unwrap();
-                    }
+                if next_count == N {
+                    done_ch_clone
+                        .send(Value::Int(next_sum), dummy_span)
+                        .unwrap();
                 }
             }
             Ok(state)
@@ -90,10 +104,10 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
     // Stage 3: Filter / Forwarder Actor (receives msg, forwards to ch3)
     let ch3_sender = Arc::clone(&ch3);
     let filter = ActorRef::spawn_fn(move |msg| {
-        if let Value::Int(val) = msg {
-            if val > 0 {
-                ch3_sender.send(Value::Int(val), dummy_span).unwrap();
-            }
+        if let Value::Int(val) = msg
+            && val > 0
+        {
+            ch3_sender.send(Value::Int(val), dummy_span).unwrap();
         }
         Ok(Value::Null)
     });
@@ -103,7 +117,9 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
     let transformer = ActorRef::spawn_fn(move |msg| {
         if let Value::Int(val) = msg {
             let transformed = val * 3 + 7;
-            ch2_sender.send(Value::Int(transformed), dummy_span).unwrap();
+            ch2_sender
+                .send(Value::Int(transformed), dummy_span)
+                .unwrap();
         }
         Ok(Value::Null)
     });
@@ -114,7 +130,9 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
     let dispatch_handle = shae::async_rt::spawn_task(move || {
         for _ in 0..N {
             let item = ch1_reader.recv(Some(5000), dummy_span)?;
-            trans_ref.send(item).map_err(|e| shae::eval::RuntimeError::new(e.to_string()))?;
+            trans_ref
+                .send(item)
+                .map_err(|e| shae::eval::RuntimeError::new(e.to_string()))?;
         }
         Ok(Value::Null)
     });
@@ -125,7 +143,9 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
     let bridge_handle = shae::async_rt::spawn_task(move || {
         for _ in 0..N {
             let item = ch2_reader.recv(Some(5000), dummy_span)?;
-            filt_ref.send(item).map_err(|e| shae::eval::RuntimeError::new(e.to_string()))?;
+            filt_ref
+                .send(item)
+                .map_err(|e| shae::eval::RuntimeError::new(e.to_string()))?;
         }
         Ok(Value::Null)
     });
@@ -136,7 +156,9 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
     let collect_handle = shae::async_rt::spawn_task(move || {
         for _ in 0..N {
             let item = ch3_reader.recv(Some(5000), dummy_span)?;
-            agg_ref.send(item).map_err(|e| shae::eval::RuntimeError::new(e.to_string()))?;
+            agg_ref
+                .send(item)
+                .map_err(|e| shae::eval::RuntimeError::new(e.to_string()))?;
         }
         Ok(Value::Null)
     });
@@ -151,7 +173,9 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
     });
 
     // Await completion signal
-    let final_res = done_ch.recv(Some(10000), dummy_span).expect("Pipeline timed out");
+    let final_res = done_ch
+        .recv(Some(10000), dummy_span)
+        .expect("Pipeline timed out");
 
     // Theoretical sum: sum_{x=1}^{500} (3x + 7) = 3 * (500 * 501 / 2) + 7 * 500 = 375750 + 3500 = 379250
     const EXPECTED_SUM: i64 = 3 * (N * (N + 1) / 2) + 7 * N;
@@ -173,7 +197,7 @@ fn test_actor_multi_stage_pipeline_over_typed_channels() {
 }
 
 /// 2. Shae script pipeline executed under both AST Evaluator and Bytecode VM.
-/// Validates 4-stage pipeline syntax, channel send/recv, spawn/join, and VM/AST parity.
+///    Validates 4-stage pipeline syntax, channel send/recv, spawn/join, and VM/AST parity.
 #[test]
 fn test_actor_pipeline_shae_script_evaluation() {
     let script = r#"
@@ -242,8 +266,8 @@ result
 }
 
 /// 3. Dynamic channel passing (Go-style channel-over-channel private response channels) in Shae.
-/// Multiple concurrent client tasks create ephemeral rendezvous channels, pass them inside a request
-/// packet to a central server, and receive isolated private replies without cross-talk.
+///    Multiple concurrent client tasks create ephemeral rendezvous channels, pass them inside a request
+///    packet to a central server, and receive isolated private replies without cross-talk.
 #[test]
 fn test_dynamic_channel_passing_private_response_channels_script() {
     let script = r#"
@@ -288,7 +312,7 @@ results
 }
 
 /// 4. High-concurrency dynamic channel passing in Rust across 50 client tasks.
-/// Confirms that dynamic private reply channels remain isolated under heavy work-stealing preemption.
+///    Confirms that dynamic private reply channels remain isolated under heavy work-stealing preemption.
 #[test]
 fn test_dynamic_channel_passing_concurrent_pool_rust() {
     const NUM_CLIENTS: usize = 50;
@@ -304,7 +328,10 @@ fn test_dynamic_channel_passing_concurrent_pool_rust() {
             let msg = req_clone.recv(Some(5000), dummy_span)?;
             if let Value::Array(ref arr) = msg {
                 let guard = arr.read().unwrap();
-                let client_id = match guard[0] { Value::Int(id) => id, _ => 0 };
+                let client_id = match guard[0] {
+                    Value::Int(id) => id,
+                    _ => 0,
+                };
                 if let Value::Channel(ref reply_ch) = guard[1] {
                     let answer = client_id * 17 + 3;
                     reply_ch.send(Value::Int(answer), dummy_span)?;
@@ -338,7 +365,12 @@ fn test_dynamic_channel_passing_concurrent_pool_rust() {
         let mut inner = shae::value::TaskInner::new(handle);
         let reply = inner.join().expect("Client task failed");
         let expected = (id as i64) * 17 + 3;
-        assert_eq!(reply, Value::Int(expected), "Client {} had response mismatch", id);
+        assert_eq!(
+            reply,
+            Value::Int(expected),
+            "Client {} had response mismatch",
+            id
+        );
     }
 
     let mut s_inner = shae::value::TaskInner::new(server_handle);
@@ -346,7 +378,7 @@ fn test_dynamic_channel_passing_concurrent_pool_rust() {
 }
 
 /// 5. Parallel worker pool channel pipeline: 4 worker tasks contending on a single
-/// shared work channel and pushing into a shared result channel across work-stealing threads.
+///    shared work channel and pushing into a shared result channel across work-stealing threads.
 #[test]
 fn test_parallel_worker_pool_channel_pipeline() {
     const NUM_JOBS: usize = 500;
@@ -365,19 +397,14 @@ fn test_parallel_worker_pool_channel_pipeline() {
         let workers_set = Arc::clone(&executing_workers);
 
         let handle = shae::async_rt::spawn_task(move || {
-            loop {
-                match jobs.recv(Some(1000), dummy_span) {
-                    Ok(Value::Int(job_val)) => {
-                        let tid = thread::current().id();
-                        {
-                            let mut guard = workers_set.lock().unwrap();
-                            guard.insert((worker_id, tid));
-                        }
-                        results.send(Value::Int(job_val * 2), dummy_span)?;
-                        std::thread::yield_now();
-                    }
-                    _ => break,
+            while let Ok(Value::Int(job_val)) = jobs.recv(Some(1000), dummy_span) {
+                let tid = thread::current().id();
+                {
+                    let mut guard = workers_set.lock().unwrap();
+                    guard.insert((worker_id, tid));
                 }
+                results.send(Value::Int(job_val * 2), dummy_span)?;
+                std::thread::yield_now();
             }
             Ok(Value::Null)
         });
@@ -396,7 +423,9 @@ fn test_parallel_worker_pool_channel_pipeline() {
     // Concurrently collect all 500 results
     let mut total_sum: i64 = 0;
     for _ in 0..NUM_JOBS {
-        let item = result_channel.recv(Some(5000), dummy_span).expect("Timeout receiving result from worker pool");
+        let item = result_channel
+            .recv(Some(5000), dummy_span)
+            .expect("Timeout receiving result from worker pool");
         if let Value::Int(val) = item {
             total_sum += val;
         }
@@ -417,8 +446,14 @@ fn test_parallel_worker_pool_channel_pipeline() {
     assert_eq!(total_sum, EXPECTED_SUM);
 
     let workers_participated = executing_workers.lock().unwrap().len();
-    println!("Distinct worker/thread combinations active: {}", workers_participated);
-    assert!(workers_participated > 1, "Expected multiple worker threads to participate");
+    println!(
+        "Distinct worker/thread combinations active: {}",
+        workers_participated
+    );
+    assert!(
+        workers_participated > 1,
+        "Expected multiple worker threads to participate"
+    );
 }
 
 /// 6. Bi-directional ping-pong rendezvous synchronization between two actors over unbuffered channels.
@@ -468,7 +503,7 @@ fn test_actor_channel_bi_directional_ping_pong() {
 // =============================================================================
 
 /// 7. Multiple scheduler-managed Shae tasks concurrently mutating shared `AtomicInt`
-/// using CAS loops (`compare_and_swap`). Validates zero lost updates in both AST and VM.
+///    using CAS loops (`compare_and_swap`). Validates zero lost updates in both AST and VM.
 #[test]
 fn test_concurrent_cas_loop_counter_zero_lost_updates_shae() {
     let script = r#"
@@ -503,7 +538,7 @@ counter.load()
 }
 
 /// 8. 20 concurrent scheduler-managed async tasks mutating shared `AtomicInt` via CAS loops.
-/// Total operations: 20 x 1,000 = 20,000 atomic CAS updates.
+///    Total operations: 20 x 1,000 = 20,000 atomic CAS updates.
 #[test]
 fn test_concurrent_cas_loop_counter_zero_lost_updates_rust() {
     const NUM_TASKS: usize = 20;
@@ -518,12 +553,9 @@ fn test_concurrent_cas_loop_counter_zero_lost_updates_rust() {
         let handle = shae::async_rt::spawn_task(move || {
             for _ in 0..ITERS_PER_TASK {
                 let mut cur = cnt.load(Ordering::Relaxed);
-                while let Err(actual) = cnt.compare_exchange(
-                    cur,
-                    cur + 1,
-                    Ordering::SeqCst,
-                    Ordering::Relaxed,
-                ) {
+                while let Err(actual) =
+                    cnt.compare_exchange(cur, cur + 1, Ordering::SeqCst, Ordering::Relaxed)
+                {
                     cur = actual;
                 }
             }
@@ -545,7 +577,7 @@ fn test_concurrent_cas_loop_counter_zero_lost_updates_rust() {
 }
 
 /// 9. Shared `AtomicBool` CAS spinlock protecting non-atomic shared state.
-/// Validates strict mutual exclusion across multi-core scheduler threads.
+///    Validates strict mutual exclusion across multi-core scheduler threads.
 #[test]
 fn test_atomic_bool_spin_lock_mutual_exclusion() {
     const NUM_TASKS: usize = 10;
@@ -598,7 +630,7 @@ fn test_atomic_bool_spin_lock_mutual_exclusion() {
 }
 
 /// 10. Interleaved hybrid atomic coordination: `fetch_add`, `fetch_sub`, and bitwise ops.
-/// Validates arithmetic balance under concurrent multi-core contention.
+///     Validates arithmetic balance under concurrent multi-core contention.
 #[test]
 fn test_hybrid_atomic_fetch_add_sub_ordering() {
     const NUM_PAIRS: usize = 10;
@@ -649,8 +681,8 @@ fn test_hybrid_atomic_fetch_add_sub_ordering() {
 }
 
 /// 11. Actor quantum preemption and atomic coordination:
-/// Heavy actors with 160 messages yield every 32 messages (the reduction quantum).
-/// Shared atomic state proves that a light actor makes progress before heavy actors complete.
+///     Heavy actors with 160 messages yield every 32 messages (the reduction quantum).
+///     Shared atomic state proves that a light actor makes progress before heavy actors complete.
 #[test]
 fn test_actor_quantum_preemption_atomic_coordination() {
     let heavy_progress = Arc::new(AtomicUsize::new(0));
@@ -713,7 +745,7 @@ fn test_actor_quantum_preemption_atomic_coordination() {
 // =============================================================================
 
 /// 12. Non-blocking `default` branch in `select` inside actor message handlers and tasks.
-/// Confirms that default executes immediately without blocking the scheduler worker thread.
+///     Confirms that default executes immediately without blocking the scheduler worker thread.
 #[test]
 fn test_select_nonblocking_default_in_actor_and_task() {
     let script = r#"
@@ -755,7 +787,7 @@ replies
 }
 
 /// 13. Uniform fair selection distribution across multiple simultaneously ready channels.
-/// 4 channels filled with data; select executed 1,000 times; asserts no channel starvation.
+///     4 channels filled with data; select executed 1,000 times; asserts no channel starvation.
 #[test]
 fn test_select_fairness_distribution_across_ready_channels() {
     let channels: Vec<Arc<Channel>> = (0..4).map(|_| Channel::new(Some(500))).collect();
@@ -770,7 +802,9 @@ fn test_select_fairness_distribution_across_ready_channels() {
 
     let ops: Vec<SelectOp> = channels
         .iter()
-        .map(|ch| SelectOp::Recv { channel: Arc::clone(ch) })
+        .map(|ch| SelectOp::Recv {
+            channel: Arc::clone(ch),
+        })
         .collect();
 
     let mut counts = vec![0usize; 4];
@@ -805,7 +839,7 @@ fn test_select_fairness_distribution_across_ready_channels() {
 }
 
 /// 14. Timeout branch handling and cancellation in `select`.
-/// Validates timeout triggering when channel has no data, and timer cancellation when data arrives early.
+///     Validates timeout triggering when channel has no data, and timer cancellation when data arrives early.
 #[test]
 fn test_select_timeout_branch_handling_and_cancellation() {
     // Sub-test A: Timeout triggers when no data is sent
@@ -871,16 +905,26 @@ fn test_actor_event_loop_multi_channel_select() {
     // Event loop actor task
     let loop_handle = shae::async_rt::spawn_task(move || {
         let ops = vec![
-            SelectOp::Recv { channel: Arc::clone(&ctrl_c) },
-            SelectOp::Recv { channel: Arc::clone(&data_c) },
+            SelectOp::Recv {
+                channel: Arc::clone(&ctrl_c),
+            },
+            SelectOp::Recv {
+                channel: Arc::clone(&data_c),
+            },
         ];
 
         while pc.load(Ordering::Relaxed) < NUM_CTRL || pd.load(Ordering::Relaxed) < NUM_DATA {
             match select_run(&ops, false, dummy_span) {
-                Ok(SelectOutcome::Success { case_idx: 0, received_value: Some(_) }) => {
+                Ok(SelectOutcome::Success {
+                    case_idx: 0,
+                    received_value: Some(_),
+                }) => {
                     pc.fetch_add(1, Ordering::SeqCst);
                 }
-                Ok(SelectOutcome::Success { case_idx: 1, received_value: Some(_) }) => {
+                Ok(SelectOutcome::Success {
+                    case_idx: 1,
+                    received_value: Some(_),
+                }) => {
                     pd.fetch_add(1, Ordering::SeqCst);
                 }
                 _ => {}
@@ -924,20 +968,21 @@ fn test_actor_event_loop_multi_channel_select() {
 // =============================================================================
 
 /// 16. High-throughput message exchange (hundreds of thousands of messages) with zero deadlocks.
-/// Combines a 16-actor ring topology passing 10,000 tokens (160,000 hops) with an MPMC
-/// channel flood of 50,000 messages = 210,000 total messages.
+///     Combines a 16-actor ring topology passing 10,000 tokens (160,000 hops) with an MPMC
+///     channel flood of 50,000 messages = 210,000 total messages.
 #[test]
 fn test_high_throughput_message_exchange_zero_deadlocks() {
     const RING_SIZE: usize = 16;
     const TOKENS: usize = 10_000;
     let dummy_span = Span::new(1, 1);
 
-    println!("Starting high-throughput actor ring: {} actors, {} tokens...", RING_SIZE, TOKENS);
+    println!(
+        "Starting high-throughput actor ring: {} actors, {} tokens...",
+        RING_SIZE, TOKENS
+    );
     let start_time = Instant::now();
 
-    let ring_channels: Vec<Arc<Channel>> = (0..RING_SIZE)
-        .map(|_| Channel::new(Some(64)))
-        .collect();
+    let ring_channels: Vec<Arc<Channel>> = (0..RING_SIZE).map(|_| Channel::new(Some(64))).collect();
 
     let completed_tokens = Arc::new(AtomicUsize::new(0));
     let comp_clone = Arc::clone(&completed_tokens);
@@ -971,7 +1016,9 @@ fn test_high_throughput_message_exchange_zero_deadlocks() {
     // Inject 10,000 tokens with 16 hops each = 160,000 message deliveries
     let first_ch = Arc::clone(&ring_channels[0]);
     for _ in 0..TOKENS {
-        first_ch.send(Value::Int(RING_SIZE as i64), dummy_span).unwrap();
+        first_ch
+            .send(Value::Int(RING_SIZE as i64), dummy_span)
+            .unwrap();
     }
 
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -1014,13 +1061,8 @@ fn test_high_throughput_message_exchange_zero_deadlocks() {
         let ch = Arc::clone(&mpmc_chan);
         let cnt = Arc::clone(&consumed_count);
         c_handles.push(shae::async_rt::spawn_task(move || {
-            loop {
-                match ch.recv(Some(500), dummy_span) {
-                    Ok(Value::Int(_)) => {
-                        cnt.fetch_add(1, Ordering::SeqCst);
-                    }
-                    _ => break,
-                }
+            while let Ok(Value::Int(_)) = ch.recv(Some(500), dummy_span) {
+                cnt.fetch_add(1, Ordering::SeqCst);
             }
             Ok(Value::Null)
         }));
@@ -1052,13 +1094,16 @@ fn test_high_throughput_message_exchange_zero_deadlocks() {
 }
 
 /// 17. Bounded OS thread count invariant:
-/// Confirms that process OS thread count stays strictly bounded (<= 25 OS threads, well below 64 limit)
-/// despite spawning 2,000 actors and 500 async tasks concurrently.
+///     Confirms that process OS thread count stays strictly bounded (<= 25 OS threads, well below 64 limit)
+///     despite spawning 2,000 actors and 500 async tasks concurrently.
 #[test]
 fn test_bounded_os_thread_count_invariant() {
     let sched = global_scheduler();
     let num_workers = sched.worker_count();
-    println!("Work-stealing pool running with {} worker threads", num_workers);
+    println!(
+        "Work-stealing pool running with {} worker threads",
+        num_workers
+    );
 
     let baseline_threads = get_os_thread_count().unwrap_or(1);
     println!("Baseline OS threads: {}", baseline_threads);
@@ -1151,8 +1196,8 @@ fn test_bounded_os_thread_count_invariant() {
 }
 
 /// 18. Full Option 1 Synergy Integration:
-/// Integrates Atomics (`AtomicInt`, `AtomicBool`) + Channels (`chan<T>`, dynamic reply passing) +
-/// `select` (fairness, timeout, default) + M:N Work-Stealing Multi-Core Scheduler with quantum preemption.
+///     Integrates Atomics (`AtomicInt`, `AtomicBool`) + Channels (`chan<T>`, dynamic reply passing) +
+///     `select` (fairness, timeout, default) + M:N Work-Stealing Multi-Core Scheduler with quantum preemption.
 #[test]
 fn test_full_option1_synergy_integrated_system() {
     const NUM_PRODUCERS: usize = 4;
@@ -1184,9 +1229,14 @@ fn test_full_option1_synergy_integrated_system() {
         let actor = ActorRef::spawn_fn(move |_| {
             while running.load(Ordering::Acquire) {
                 // Select over job channel with default branch
-                let ops = vec![SelectOp::Recv { channel: Arc::clone(&j_ch) }];
+                let ops = vec![SelectOp::Recv {
+                    channel: Arc::clone(&j_ch),
+                }];
                 match select_run(&ops, true, dummy_span) {
-                    Ok(SelectOutcome::Success { received_value: Some(Value::Int(_n)), .. }) => {
+                    Ok(SelectOutcome::Success {
+                        received_value: Some(Value::Int(_n)),
+                        ..
+                    }) => {
                         // CAS update of completed items
                         let mut cur = comp_cnt.load(Ordering::Relaxed);
                         while let Err(actual) = comp_cnt.compare_exchange(

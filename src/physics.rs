@@ -625,12 +625,12 @@ fn physics_body(_ev: &mut Evaluator, args: Vec<Value>, _span: Span) -> Result<Va
     let id = NEXT_BODY_ID.fetch_add(1, Ordering::Relaxed);
     map.insert("id".to_string(), Value::Int(id as i64));
 
-    if !args.is_empty() {
-        if let Value::Map(m) = &args[0] {
-            let src = m.read().unwrap();
-            for (k, v) in src.iter() {
-                map.insert(k.clone(), v.clone());
-            }
+    if !args.is_empty()
+        && let Value::Map(m) = &args[0]
+    {
+        let src = m.read().unwrap();
+        for (k, v) in src.iter() {
+            map.insert(k.clone(), v.clone());
         }
     }
 

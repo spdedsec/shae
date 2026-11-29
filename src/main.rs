@@ -537,16 +537,32 @@ fn handle_build_command(args: &[String]) {
                 println!("Shae Application and Toolchain Builder\n");
                 println!("Usage: shae build [entry.shae] [options]\n");
                 println!("Options:");
-                println!("  -o, --output <PATH>     Output path for generated executable or artifact");
-                println!("  --standalone            Package into a zero-dependency standalone executable (default)");
-                println!("  --release, --strip      Strip source code from bundle (embed compiled bytecode only)");
-                println!("  --no-bytecode           Embed AST source only without bytecode compilation");
-                println!("  --bytecode              Compile entry file directly to canonical .shaec bytecode");
-                println!("  --disasm                Disassemble bytecode output (when used with --bytecode)");
+                println!(
+                    "  -o, --output <PATH>     Output path for generated executable or artifact"
+                );
+                println!(
+                    "  --standalone            Package into a zero-dependency standalone executable (default)"
+                );
+                println!(
+                    "  --release, --strip      Strip source code from bundle (embed compiled bytecode only)"
+                );
+                println!(
+                    "  --no-bytecode           Embed AST source only without bytecode compilation"
+                );
+                println!(
+                    "  --bytecode              Compile entry file directly to canonical .shaec bytecode"
+                );
+                println!(
+                    "  --disasm                Disassemble bytecode output (when used with --bytecode)"
+                );
                 println!("  --wasm                  Compile to WebAssembly binary module (.wasm)");
                 println!("  --llvm                  Compile via LLVM SSA backend to LLVM IR (.ll)");
-                println!("  -c, --compile           Compile LLVM IR to native binary with clang (with --llvm)");
-                println!("  -r, --run               Compile and run LLVM native binary (with --llvm)");
+                println!(
+                    "  -c, --compile           Compile LLVM IR to native binary with clang (with --llvm)"
+                );
+                println!(
+                    "  -r, --run               Compile and run LLVM native binary (with --llvm)"
+                );
                 println!("  -h, --help              Show this help message");
                 return;
             }
@@ -710,7 +726,12 @@ fn handle_build_command(args: &[String]) {
             }
         };
         if llvm_compile {
-            let tmp_ll = format!("/tmp/shae_llvm_{}_{}.ll", std::process::id(), fastrand::u64(..));
+            let tmp_ll_path = std::env::temp_dir().join(format!(
+                "shae_llvm_{}_{}.ll",
+                std::process::id(),
+                fastrand::u64(..)
+            ));
+            let tmp_ll = tmp_ll_path.to_string_lossy().to_string();
             if let Err(e) = fs::write(&tmp_ll, &ir_code) {
                 eprintln!("Failed to write temp LLVM IR: {}", e);
                 process::exit(1);
@@ -721,7 +742,10 @@ fn handle_build_command(args: &[String]) {
             let _ = fs::remove_file(&tmp_ll);
             match clang_res {
                 Ok(status) if status.success() => {
-                    println!("⚡ Successfully compiled native LLVM executable: {}", out_path);
+                    println!(
+                        "⚡ Successfully compiled native LLVM executable: {}",
+                        out_path
+                    );
                     if llvm_run {
                         let _ = std::process::Command::new(&out_path).status();
                     }
@@ -743,7 +767,11 @@ fn handle_build_command(args: &[String]) {
                     eprintln!("Failed to write LLVM IR file '{}': {}", out_path, e);
                     process::exit(1);
                 }
-                println!("⚡ Successfully generated LLVM IR: {} ({} bytes)", out_path, ir_code.len());
+                println!(
+                    "⚡ Successfully generated LLVM IR: {} ({} bytes)",
+                    out_path,
+                    ir_code.len()
+                );
             }
         }
     } else if target_bytecode {
@@ -794,13 +822,12 @@ fn main() {
         && (args[1] == "build" || args[1] == "bundle" || args[1] == "--shae-cli")
         && std::env::var("SHAE_APP").is_err();
 
-    if !is_toolchain_cmd {
-        if let Ok(exe_path) = std::env::current_exe() {
-            if let Ok(Some(archive)) = shae::bundle::read_embedded_bundle(&exe_path) {
-                run_bundled_archive(archive, &args);
-                return;
-            }
-        }
+    if !is_toolchain_cmd
+        && let Ok(exe_path) = std::env::current_exe()
+        && let Ok(Some(archive)) = shae::bundle::read_embedded_bundle(&exe_path)
+    {
+        run_bundled_archive(archive, &args);
+        return;
     }
 
     if args.len() < 2 {
@@ -1299,10 +1326,10 @@ fn main() {
             if let Ok(entries) = fs::read_dir(".") {
                 for entry in entries.flatten() {
                     let path = entry.path();
-                    if path.extension().map_or(false, |ext| ext == "shaec") {
-                        if fs::remove_file(&path).is_ok() {
-                            count += 1;
-                        }
+                    if path.extension().is_some_and(|ext| ext == "shaec")
+                        && fs::remove_file(&path).is_ok()
+                    {
+                        count += 1;
                     }
                 }
             }
@@ -1551,10 +1578,8 @@ fn main() {
                     arg if arg.starts_with("--filter=") => {
                         filter = Some(arg.strip_prefix("--filter=").unwrap().to_string());
                     }
-                    arg if !arg.starts_with('-') => {
-                        if target.is_none() {
-                            target = Some(arg.to_string());
-                        }
+                    arg if !arg.starts_with('-') && target.is_none() => {
+                        target = Some(arg.to_string());
                     }
                     _ => {}
                 }
@@ -1785,8 +1810,6 @@ fn main() {
                     let opt_val = args[i + 1].clone();
                     if should_compile {
                         bin_output = Some(opt_val);
-                    } else if opt_val.ends_with(".ll") || opt_val == "-" {
-                        ll_output = Some(opt_val);
                     } else {
                         ll_output = Some(opt_val);
                     }
@@ -1843,14 +1866,20 @@ fn main() {
                     println!("⚡ Generated LLVM IR: {} ({} bytes)", out_ll, ir_code.len());
                 }
             } else {
-                let (out_ll, bin_path) = match (&ll_output, &bin_output) {
-                    (Some(ll), Some(bin)) => (ll.clone(), bin.clone()),
+                let temp_ll_path = std::env::temp_dir().join(format!(
+                    "shae_llvm_cli_{}_{}.ll",
+                    process::id(),
+                    fastrand::u64(..)
+                ));
+                let temp_ll_str = temp_ll_path.to_string_lossy().to_string();
+                let (out_ll, bin_path, cleanup_ll) = match (&ll_output, &bin_output) {
+                    (Some(ll), Some(bin)) => (ll.clone(), bin.clone(), false),
                     (Some(out), None) if out.ends_with(".ll") => {
-                        (out.clone(), default_bin_str.to_string())
+                        (out.clone(), default_bin_str.to_string(), false)
                     }
-                    (Some(out), None) => (default_ll_str.to_string(), out.clone()),
-                    (None, Some(bin)) => (default_ll_str.to_string(), bin.clone()),
-                    (None, None) => (default_ll_str.to_string(), default_bin_str.to_string()),
+                    (Some(out), None) => (temp_ll_str, out.clone(), true),
+                    (None, Some(bin)) => (temp_ll_str, bin.clone(), true),
+                    (None, None) => (temp_ll_str, default_bin_str.to_string(), true),
                 };
 
                 if let Err(e) = fs::write(&out_ll, &ir_code) {
@@ -1867,6 +1896,10 @@ fn main() {
                 let compile_status = process::Command::new(clang_bin)
                     .args(["-O2", &out_ll, "-o", &bin_path])
                     .status();
+
+                if cleanup_ll {
+                    let _ = fs::remove_file(&out_ll);
+                }
 
                 match compile_status {
                     Ok(status) if status.success() => {
@@ -1886,7 +1919,8 @@ fn main() {
                 }
 
                 if should_run {
-                    let exec_cmd = if bin_path.contains('/') {
+                    let bin_p = Path::new(&bin_path);
+                    let exec_cmd = if bin_p.components().count() > 1 || bin_p.is_absolute() {
                         bin_path.clone()
                     } else {
                         format!("./{}", bin_path)
@@ -1904,19 +1938,18 @@ fn main() {
         }
         other => {
             if other.starts_with('-') {
-                if let Some(actual_file) = args[1..].iter().find(|a| !a.starts_with('-')) {
-                    if actual_file.ends_with(".shae")
+                if let Some(actual_file) = args[1..].iter().find(|a| !a.starts_with('-'))
+                    && (actual_file.ends_with(".shae")
                         || actual_file.ends_with(".shaec")
-                        || Path::new(actual_file).is_file()
-                    {
-                        let disasm = args.iter().any(|a| a == "--disasm");
-                        if disasm {
-                            disasm_file(actual_file);
-                        }
-                        let use_vm = should_use_vm(&args);
-                        run_file(actual_file, use_vm);
-                        return;
+                        || Path::new(actual_file).is_file())
+                {
+                    let disasm = args.iter().any(|a| a == "--disasm");
+                    if disasm {
+                        disasm_file(actual_file);
                     }
+                    let use_vm = should_use_vm(&args);
+                    run_file(actual_file, use_vm);
+                    return;
                 }
                 eprintln!("error: unknown flag '{}'", other);
                 show_help();
@@ -1959,10 +1992,10 @@ fn find_shae_files(dir: &Path, out: &mut Vec<String>) {
                 if name != "target" && name != ".git" && name != "node_modules" {
                     find_shae_files(&path, out);
                 }
-            } else if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-                if file_name.ends_with(".shae") {
-                    out.push(path.to_string_lossy().to_string());
-                }
+            } else if let Some(file_name) = path.file_name().and_then(|n| n.to_str())
+                && file_name.ends_with(".shae")
+            {
+                out.push(path.to_string_lossy().to_string());
             }
         }
     }
@@ -2340,11 +2373,11 @@ fn urlencoding_decode(s: &str) -> String {
     while let Some(ch) = chars.next() {
         if ch == '%' {
             let hex: String = chars.by_ref().take(2).collect();
-            if hex.len() == 2 {
-                if let Ok(b) = u8::from_str_radix(&hex, 16) {
-                    out.push(b as char);
-                    continue;
-                }
+            if hex.len() == 2
+                && let Ok(b) = u8::from_str_radix(&hex, 16)
+            {
+                out.push(b as char);
+                continue;
             }
             out.push('%');
             out.push_str(&hex);

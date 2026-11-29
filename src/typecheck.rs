@@ -387,7 +387,9 @@ impl TypeChecker {
         }
 
         // Channel assignment
-        if let (TypeAnnotation::Channel(actual_inner), TypeAnnotation::Channel(expected_inner)) = (actual, expected) {
+        if let (TypeAnnotation::Channel(actual_inner), TypeAnnotation::Channel(expected_inner)) =
+            (actual, expected)
+        {
             return self.is_assignable_to(actual_inner, expected_inner);
         }
 
@@ -540,27 +542,27 @@ impl TypeChecker {
 
                 let body_len = body.len();
                 for (idx, s) in body.iter().enumerate() {
-                    if idx == body_len - 1 {
-                        if let StmtKind::Expr(expr) = &s.kind {
-                            let inferred = self.infer_expr(expr);
-                            if declared_ret != TypeAnnotation::Any
-                                && !self.is_assignable_to(&inferred, &declared_ret)
-                            {
-                                self.diagnostics.push(Diagnostic {
-                                    severity: DiagnosticSeverity::Error,
-                                    message: format!(
-                                        "Return type mismatch: expected '{}', found '{}'",
-                                        declared_ret, inferred
-                                    ),
-                                    hint: Some(format!(
-                                        "Function is declared to return '{}', but returning '{}'.",
-                                        declared_ret, inferred
-                                    )),
-                                    span: s.span,
-                                });
-                            }
-                            continue;
+                    if idx == body_len - 1
+                        && let StmtKind::Expr(expr) = &s.kind
+                    {
+                        let inferred = self.infer_expr(expr);
+                        if declared_ret != TypeAnnotation::Any
+                            && !self.is_assignable_to(&inferred, &declared_ret)
+                        {
+                            self.diagnostics.push(Diagnostic {
+                                severity: DiagnosticSeverity::Error,
+                                message: format!(
+                                    "Return type mismatch: expected '{}', found '{}'",
+                                    declared_ret, inferred
+                                ),
+                                hint: Some(format!(
+                                    "Function is declared to return '{}', but returning '{}'.",
+                                    declared_ret, inferred
+                                )),
+                                span: s.span,
+                            });
                         }
+                        continue;
                     }
                     self.check_stmt(s);
                 }
@@ -640,32 +642,39 @@ impl TypeChecker {
                     TypeAnnotation::Void
                 };
 
-                if let Some(expected_ret) = &self.current_return_type {
-                    if expected_ret != &TypeAnnotation::Any
-                        && !self.is_assignable_to(&ret_val_ty, expected_ret)
-                    {
-                        self.diagnostics.push(Diagnostic {
-                            severity: DiagnosticSeverity::Error,
-                            message: format!(
-                                "Return type mismatch: expected '{}', found '{}'",
-                                expected_ret, ret_val_ty
-                            ),
-                            hint: Some(format!(
-                                "Function is declared to return '{}', but returning '{}'.",
-                                expected_ret, ret_val_ty
-                            )),
-                            span: stmt.span,
-                        });
-                    }
+                if let Some(expected_ret) = &self.current_return_type
+                    && expected_ret != &TypeAnnotation::Any
+                    && !self.is_assignable_to(&ret_val_ty, expected_ret)
+                {
+                    self.diagnostics.push(Diagnostic {
+                        severity: DiagnosticSeverity::Error,
+                        message: format!(
+                            "Return type mismatch: expected '{}', found '{}'",
+                            expected_ret, ret_val_ty
+                        ),
+                        hint: Some(format!(
+                            "Function is declared to return '{}', but returning '{}'.",
+                            expected_ret, ret_val_ty
+                        )),
+                        span: stmt.span,
+                    });
                 }
             }
             StmtKind::Expr(expr) => {
                 self.infer_expr(expr);
             }
-            StmtKind::Select { cases, default_body } => {
+            StmtKind::Select {
+                cases,
+                default_body,
+            } => {
                 for case in cases {
                     match case {
-                        crate::ast::SelectCase::Recv { binding, channel, body, .. } => {
+                        crate::ast::SelectCase::Recv {
+                            binding,
+                            channel,
+                            body,
+                            ..
+                        } => {
                             let ch_ty = self.infer_expr(channel);
                             let elem_ty = match ch_ty {
                                 TypeAnnotation::Channel(inner) => *inner,
@@ -680,21 +689,26 @@ impl TypeChecker {
                             }
                             self.pop_scope();
                         }
-                        crate::ast::SelectCase::Send { channel, value, body, span } => {
+                        crate::ast::SelectCase::Send {
+                            channel,
+                            value,
+                            body,
+                            span,
+                        } => {
                             let ch_ty = self.infer_expr(channel);
                             let val_ty = self.infer_expr(value);
-                            if let TypeAnnotation::Channel(inner) = &ch_ty {
-                                if !self.is_assignable_to(&val_ty, inner) {
-                                    self.diagnostics.push(Diagnostic {
-                                        severity: DiagnosticSeverity::Error,
-                                        message: format!(
-                                            "Cannot send value of type '{}' to channel of type '{}'",
-                                            val_ty, ch_ty
-                                        ),
-                                        hint: None,
-                                        span: *span,
-                                    });
-                                }
+                            if let TypeAnnotation::Channel(inner) = &ch_ty
+                                && !self.is_assignable_to(&val_ty, inner)
+                            {
+                                self.diagnostics.push(Diagnostic {
+                                    severity: DiagnosticSeverity::Error,
+                                    message: format!(
+                                        "Cannot send value of type '{}' to channel of type '{}'",
+                                        val_ty, ch_ty
+                                    ),
+                                    hint: None,
+                                    span: *span,
+                                });
                             }
                             self.push_scope();
                             for s in body {
@@ -715,18 +729,18 @@ impl TypeChecker {
             StmtKind::ChanSend { channel, value } => {
                 let ch_ty = self.infer_expr(channel);
                 let val_ty = self.infer_expr(value);
-                if let TypeAnnotation::Channel(inner) = &ch_ty {
-                    if !self.is_assignable_to(&val_ty, inner) {
-                        self.diagnostics.push(Diagnostic {
-                            severity: DiagnosticSeverity::Error,
-                            message: format!(
-                                "Cannot send value of type '{}' to channel of type '{}'",
-                                val_ty, ch_ty
-                            ),
-                            hint: None,
-                            span: stmt.span,
-                        });
-                    }
+                if let TypeAnnotation::Channel(inner) = &ch_ty
+                    && !self.is_assignable_to(&val_ty, inner)
+                {
+                    self.diagnostics.push(Diagnostic {
+                        severity: DiagnosticSeverity::Error,
+                        message: format!(
+                            "Cannot send value of type '{}' to channel of type '{}'",
+                            val_ty, ch_ty
+                        ),
+                        hint: None,
+                        span: stmt.span,
+                    });
                 }
             }
             StmtKind::StructDef { .. }
@@ -1154,30 +1168,30 @@ impl TypeChecker {
                 let body_len = body.len();
                 let mut actual_ret = declared_ret.clone();
                 for (idx, s) in body.iter().enumerate() {
-                    if idx == body_len - 1 {
-                        if let StmtKind::Expr(expr) = &s.kind {
-                            let inferred = self.infer_expr(expr);
-                            if declared_ret != TypeAnnotation::Any
-                                && !self.is_assignable_to(&inferred, &declared_ret)
-                            {
-                                self.diagnostics.push(Diagnostic {
-                                    severity: DiagnosticSeverity::Error,
-                                    message: format!(
-                                        "Return type mismatch: expected '{}', found '{}'",
-                                        declared_ret, inferred
-                                    ),
-                                    hint: Some(format!(
-                                        "Function is declared to return '{}', but returning '{}'.",
-                                        declared_ret, inferred
-                                    )),
-                                    span: s.span,
-                                });
-                            }
-                            if return_type.is_none() {
-                                actual_ret = inferred;
-                            }
-                            continue;
+                    if idx == body_len - 1
+                        && let StmtKind::Expr(expr) = &s.kind
+                    {
+                        let inferred = self.infer_expr(expr);
+                        if declared_ret != TypeAnnotation::Any
+                            && !self.is_assignable_to(&inferred, &declared_ret)
+                        {
+                            self.diagnostics.push(Diagnostic {
+                                severity: DiagnosticSeverity::Error,
+                                message: format!(
+                                    "Return type mismatch: expected '{}', found '{}'",
+                                    declared_ret, inferred
+                                ),
+                                hint: Some(format!(
+                                    "Function is declared to return '{}', but returning '{}'.",
+                                    declared_ret, inferred
+                                )),
+                                span: s.span,
+                            });
                         }
+                        if return_type.is_none() {
+                            actual_ret = inferred;
+                        }
+                        continue;
                     }
                     self.check_stmt(s);
                 }
@@ -1190,21 +1204,25 @@ impl TypeChecker {
                     return_type: Box::new(actual_ret),
                 }
             }
-            Expr::ChanSend { channel, value, span } => {
+            Expr::ChanSend {
+                channel,
+                value,
+                span,
+            } => {
                 let ch_ty = self.infer_expr(channel);
                 let val_ty = self.infer_expr(value);
-                if let TypeAnnotation::Channel(inner) = &ch_ty {
-                    if !self.is_assignable_to(&val_ty, inner) {
-                        self.diagnostics.push(Diagnostic {
-                            severity: DiagnosticSeverity::Error,
-                            message: format!(
-                                "Cannot send value of type '{}' to channel of type '{}'",
-                                val_ty, ch_ty
-                            ),
-                            hint: None,
-                            span: *span,
-                        });
-                    }
+                if let TypeAnnotation::Channel(inner) = &ch_ty
+                    && !self.is_assignable_to(&val_ty, inner)
+                {
+                    self.diagnostics.push(Diagnostic {
+                        severity: DiagnosticSeverity::Error,
+                        message: format!(
+                            "Cannot send value of type '{}' to channel of type '{}'",
+                            val_ty, ch_ty
+                        ),
+                        hint: None,
+                        span: *span,
+                    });
                 }
                 TypeAnnotation::Void
             }
@@ -1233,5 +1251,11 @@ impl TypeChecker {
             }
             _ => {}
         }
+    }
+}
+
+impl Default for TypeChecker {
+    fn default() -> Self {
+        Self::new()
     }
 }

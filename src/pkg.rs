@@ -289,6 +289,12 @@ impl Lockfile {
     }
 }
 
+impl Default for Lockfile {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub fn init_project(dir: &Path, name_override: Option<&str>) -> Result<PackageManifest, PkgError> {
     fs::create_dir_all(dir)?;
     let name = name_override
@@ -341,16 +347,14 @@ pub fn resolve_registry_url(dir: Option<&Path>, cli_registry: Option<&str>) -> S
             return trimmed.trim_end_matches('/').to_string();
         }
     }
-    if let Some(d) = dir {
-        if let Ok(manifest) = PackageManifest::load_from_dir(d) {
-            if let Some(reg) = manifest.registry {
-                if let Some(def) = reg.default {
-                    let trimmed = def.trim();
-                    if !trimmed.is_empty() {
-                        return trimmed.trim_end_matches('/').to_string();
-                    }
-                }
-            }
+    if let Some(d) = dir
+        && let Ok(manifest) = PackageManifest::load_from_dir(d)
+        && let Some(reg) = manifest.registry
+        && let Some(def) = reg.default
+    {
+        let trimmed = def.trim();
+        if !trimmed.is_empty() {
+            return trimmed.trim_end_matches('/').to_string();
         }
     }
     "https://registry.shae-lang.org".to_string()
@@ -403,10 +407,10 @@ impl PackageIndexEntry {
                 format!("Version '{}' not found for package '{}'", r, self.name),
             ))
         } else {
-            if let Some(ref lat) = self.latest {
-                if let Some(v) = self.versions.get(lat) {
-                    return Ok(v);
-                }
+            if let Some(ref lat) = self.latest
+                && let Some(v) = self.versions.get(lat)
+            {
+                return Ok(v);
             }
             self.versions.values().last().ok_or_else(|| {
                 PkgError::NotFound(self.name.clone(), "No versions available".into())
@@ -828,10 +832,10 @@ pub fn unpack_package(archive_path: &Path, dest_dir: &Path) -> Result<PathBuf, P
             )));
         }
 
-        if root_dir.is_none() {
-            if let Some(first_comp) = entry_path.components().next() {
-                root_dir = Some(PathBuf::from(first_comp.as_os_str()));
-            }
+        if root_dir.is_none()
+            && let Some(first_comp) = entry_path.components().next()
+        {
+            root_dir = Some(PathBuf::from(first_comp.as_os_str()));
         }
 
         let target_file = dest_dir.join(&entry_path);
@@ -1227,17 +1231,7 @@ fn fetch_git_dependency(
             .output();
     }
 
-    let checkout_target = if let Some(commit) = locked_commit {
-        commit
-    } else if let Some(r) = rev {
-        r
-    } else if let Some(t) = tag {
-        t
-    } else if let Some(b) = branch {
-        b
-    } else {
-        "HEAD"
-    };
+    let checkout_target = locked_commit.or(rev).or(tag).or(branch).unwrap_or("HEAD");
 
     if checkout_target != "HEAD" {
         let checkout_out = Command::new("git")

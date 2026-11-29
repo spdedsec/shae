@@ -36,7 +36,7 @@ impl ByteBuffer {
             .strip_prefix("0x")
             .or_else(|| clean.strip_prefix("0X"))
             .unwrap_or(clean);
-        if clean.len() % 2 != 0 {
+        if !clean.len().is_multiple_of(2) {
             return Err("Hex string must have an even number of digits".to_string());
         }
         let mut bytes = Vec::with_capacity(clean.len() / 2);
@@ -165,7 +165,7 @@ impl ByteBuffer {
     }
 
     fn check_bounds(&self, pos: usize, size: usize) -> Result<(), String> {
-        if pos.checked_add(size).map_or(true, |end| end > self.length) {
+        if pos.checked_add(size).is_none_or(|end| end > self.length) {
             Err(format!(
                 "Out of bounds: attempt to access {} bytes at offset {} in buffer of length {}",
                 size, pos, self.length
@@ -942,9 +942,7 @@ impl StructEngine {
                     let copy_len = bytes.len().min(*len);
                     out[byte_pos..byte_pos + copy_len].copy_from_slice(&bytes[..copy_len]);
                     // Pad remaining with null bytes if shorter
-                    for p in (byte_pos + copy_len)..(byte_pos + len) {
-                        out[p] = 0;
-                    }
+                    out[(byte_pos + copy_len)..(byte_pos + len)].fill(0);
                     byte_pos += len;
                 }
                 FieldType::PascalString(len) => {
@@ -956,9 +954,7 @@ impl StructEngine {
                     out[byte_pos] = actual_len as u8;
                     byte_pos += 1;
                     out[byte_pos..byte_pos + actual_len].copy_from_slice(&bytes[..actual_len]);
-                    for p in (byte_pos + actual_len)..(byte_pos + max_str_len) {
-                        out[p] = 0;
-                    }
+                    out[(byte_pos + actual_len)..(byte_pos + max_str_len)].fill(0);
                     byte_pos += max_str_len;
                 }
             }
@@ -989,7 +985,7 @@ impl StructEngine {
         let total_size: usize = fields.iter().map(|f| f.size()).sum();
         if offset
             .checked_add(total_size)
-            .map_or(true, |end| end > data.len())
+            .is_none_or(|end| end > data.len())
         {
             return Err(format!(
                 "unpack requires a buffer of at least {} bytes at offset {}, but buffer length is {}",

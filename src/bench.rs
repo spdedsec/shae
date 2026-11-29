@@ -283,10 +283,11 @@ fn find_benchmark_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
                 if !name.starts_with('.') && name != "target" {
                     find_benchmark_files_recursive(&path, out);
                 }
-            } else if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-                if file_name.ends_with(".shae") && !out.contains(&path) {
-                    out.push(path);
-                }
+            } else if let Some(file_name) = path.file_name().and_then(|n| n.to_str())
+                && file_name.ends_with(".shae")
+                && !out.contains(&path)
+            {
+                out.push(path);
             }
         }
     }

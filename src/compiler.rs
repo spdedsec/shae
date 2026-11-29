@@ -81,7 +81,7 @@ impl Compiler {
         body: &[Stmt],
         is_async: bool,
     ) -> Result<CompiledFunction, String> {
-        let parent = std::mem::replace(self, Compiler::new());
+        let parent = std::mem::take(self);
         let mut child = Compiler {
             chunk: Chunk::new(),
             locals: Vec::new(),
@@ -610,9 +610,10 @@ impl Compiler {
                 }
                 Ok(())
             }
-            StmtKind::Select { cases, default_body } => {
-                self.compile_select_block(cases, default_body, stmt.span.line, is_last, false)
-            }
+            StmtKind::Select {
+                cases,
+                default_body,
+            } => self.compile_select_block(cases, default_body, stmt.span.line, is_last, false),
             StmtKind::Use { imports, path } => {
                 self.emit_constant(Value::String(path.clone()), stmt.span.line);
                 self.chunk
@@ -639,7 +640,6 @@ impl Compiler {
             }
         }
     }
-
 
     fn compile_select_block(
         &mut self,
@@ -669,7 +669,8 @@ impl Compiler {
 
         self.chunk.write_opcode(OpCode::Select, line);
         self.chunk.write(cases.len() as u8, line);
-        self.chunk.write(if default_body.is_some() { 1 } else { 0 }, line);
+        self.chunk
+            .write(if default_body.is_some() { 1 } else { 0 }, line);
 
         let val_slot = self.add_local("(select_val)".to_string());
         let winner_slot = self.add_local("(select_winner)".to_string());
@@ -1190,7 +1191,11 @@ impl Compiler {
                 self.chunk.write_opcode(OpCode::ImportModule, span.line);
                 Ok(())
             }
-            Expr::ChanSend { channel, value, span } => {
+            Expr::ChanSend {
+                channel,
+                value,
+                span,
+            } => {
                 self.compile_expr(channel)?;
                 self.compile_expr(value)?;
                 self.chunk.write_opcode(OpCode::ChanSend, span.line);
@@ -1201,9 +1206,11 @@ impl Compiler {
                 self.chunk.write_opcode(OpCode::ChanRecv, span.line);
                 Ok(())
             }
-            Expr::Select { cases, default_body, span } => {
-                self.compile_select_block(cases, default_body, span.line, false, true)
-            }
+            Expr::Select {
+                cases,
+                default_body,
+                span,
+            } => self.compile_select_block(cases, default_body, span.line, false, true),
             Expr::Await { expr, span } => {
                 self.compile_expr(expr)?;
                 self.chunk.write_opcode(OpCode::Await, span.line);
@@ -1304,5 +1311,11 @@ impl Compiler {
                 Ok(())
             }
         }
+    }
+}
+
+impl Default for Compiler {
+    fn default() -> Self {
+        Self::new()
     }
 }

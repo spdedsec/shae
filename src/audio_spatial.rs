@@ -81,7 +81,9 @@ impl AudioListener3D {
                 };
                 Ok(Self::new(position, forward, up, velocity))
             }
-            _ => Err(RuntimeError::new(format!("{}: expected AudioListener3D map", fn_name)).at(span)),
+            _ => Err(
+                RuntimeError::new(format!("{}: expected AudioListener3D map", fn_name)).at(span),
+            ),
         }
     }
 }
@@ -134,7 +136,10 @@ impl AudioSource3D {
         map.insert("velocity".to_string(), self.velocity.to_shae_value());
         map.insert("ref_distance".to_string(), Value::Float(self.ref_distance));
         map.insert("max_distance".to_string(), Value::Float(self.max_distance));
-        map.insert("rolloff_factor".to_string(), Value::Float(self.rolloff_factor));
+        map.insert(
+            "rolloff_factor".to_string(),
+            Value::Float(self.rolloff_factor),
+        );
         let model_str = match self.model {
             AttenuationModel::Inverse => "inverse",
             AttenuationModel::Linear => "linear",
@@ -157,8 +162,14 @@ impl AudioSource3D {
                     None => Vec3::ZERO,
                 };
                 let ref_distance = map.get("ref_distance").and_then(val_to_f64).unwrap_or(1.0);
-                let max_distance = map.get("max_distance").and_then(val_to_f64).unwrap_or(100.0);
-                let rolloff_factor = map.get("rolloff_factor").and_then(val_to_f64).unwrap_or(1.0);
+                let max_distance = map
+                    .get("max_distance")
+                    .and_then(val_to_f64)
+                    .unwrap_or(100.0);
+                let rolloff_factor = map
+                    .get("rolloff_factor")
+                    .and_then(val_to_f64)
+                    .unwrap_or(1.0);
                 let model = match map.get("model") {
                     Some(Value::String(s)) if s == "linear" => AttenuationModel::Linear,
                     Some(Value::String(s)) if s == "exponential" => AttenuationModel::Exponential,
@@ -173,7 +184,9 @@ impl AudioSource3D {
                     model,
                 ))
             }
-            _ => Err(RuntimeError::new(format!("{}: expected AudioSource3D map", fn_name)).at(span)),
+            _ => {
+                Err(RuntimeError::new(format!("{}: expected AudioSource3D map", fn_name)).at(span))
+            }
         }
     }
 }
@@ -196,7 +209,10 @@ impl SpatialParams {
         map.insert("azimuth".to_string(), Value::Float(self.azimuth));
         map.insert("left_gain".to_string(), Value::Float(self.left_gain));
         map.insert("right_gain".to_string(), Value::Float(self.right_gain));
-        map.insert("doppler_factor".to_string(), Value::Float(self.doppler_factor));
+        map.insert(
+            "doppler_factor".to_string(),
+            Value::Float(self.doppler_factor),
+        );
         Value::Map(Arc::new(RwLock::new(map)))
     }
 }
@@ -217,11 +233,10 @@ pub fn compute_spatial_params(listener: &AudioListener3D, source: &AudioSource3D
                     / (source.ref_distance
                         + source.rolloff_factor * (distance - source.ref_distance))
             }
-            AttenuationModel::Linear => {
-                (1.0 - source.rolloff_factor * (distance - source.ref_distance)
+            AttenuationModel::Linear => (1.0
+                - source.rolloff_factor * (distance - source.ref_distance)
                     / (source.max_distance - source.ref_distance))
-                    .max(0.0)
-            }
+                .max(0.0),
             AttenuationModel::Exponential => {
                 (distance / source.ref_distance).powf(-source.rolloff_factor)
             }
@@ -265,7 +280,8 @@ pub fn compute_spatial_params(listener: &AudioListener3D, source: &AudioSource3D
 
     let v_l = listener.velocity.dot(&to_source);
     let v_s = source.velocity.dot(&to_listener);
-    let doppler_factor = ((SPEED_OF_SOUND + v_l) / (SPEED_OF_SOUND - v_s).max(0.1)).clamp(0.1, 10.0);
+    let doppler_factor =
+        ((SPEED_OF_SOUND + v_l) / (SPEED_OF_SOUND - v_s).max(0.1)).clamp(0.1, 10.0);
 
     SpatialParams {
         distance,
@@ -314,6 +330,12 @@ impl SpatialAudioEngine {
     }
 }
 
+impl Default for SpatialAudioEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 static NEXT_SOURCE_ID: AtomicUsize = AtomicUsize::new(1);
 static SPATIAL_ENGINE: OnceLock<RwLock<SpatialAudioEngine>> = OnceLock::new();
 
@@ -333,7 +355,10 @@ pub fn build_audio_spatial_module() -> Value {
         ("source", audio_spatial_source),
         ("compute_params", audio_spatial_compute_params),
         ("set_listener_pos", audio_spatial_set_listener_pos),
-        ("set_listener_orientation", audio_spatial_set_listener_orientation),
+        (
+            "set_listener_orientation",
+            audio_spatial_set_listener_orientation,
+        ),
         ("set_listener_velocity", audio_spatial_set_listener_velocity),
         ("create_source", audio_spatial_create_source),
         ("set_source_pos", audio_spatial_set_source_pos),
@@ -355,7 +380,11 @@ pub fn build_audio_spatial_module() -> Value {
     Value::Map(Arc::new(RwLock::new(map)))
 }
 
-fn audio_spatial_listener(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_listener(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
         let eng = get_spatial_engine().read().unwrap();
         return Ok(eng.listener.to_shae_value());
@@ -382,7 +411,11 @@ fn audio_spatial_listener(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> 
     Ok(l.to_shae_value())
 }
 
-fn audio_spatial_source(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_source(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
         return Ok(AudioSource3D::default().to_shae_value());
     }
@@ -413,15 +446,25 @@ fn audio_spatial_source(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Re
     Ok(s.to_shae_value())
 }
 
-fn audio_spatial_compute_params(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_compute_params(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("spatial_audio.compute_params", 2, &args, span)?;
-    let listener = AudioListener3D::from_shae_value(&args[0], "spatial_audio.compute_params listener", span)?;
-    let source = AudioSource3D::from_shae_value(&args[1], "spatial_audio.compute_params source", span)?;
+    let listener =
+        AudioListener3D::from_shae_value(&args[0], "spatial_audio.compute_params listener", span)?;
+    let source =
+        AudioSource3D::from_shae_value(&args[1], "spatial_audio.compute_params source", span)?;
     let p = compute_spatial_params(&listener, &source);
     Ok(p.to_shae_value())
 }
 
-fn audio_spatial_set_listener_pos(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_set_listener_pos(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("spatial_audio.set_listener_pos", 3, &args, span)?;
     let x = to_f64(&args[0], "spatial_audio.set_listener_pos x", span)?;
     let y = to_f64(&args[1], "spatial_audio.set_listener_pos y", span)?;
@@ -432,7 +475,11 @@ fn audio_spatial_set_listener_pos(_ev: &mut Evaluator, args: Vec<Value>, span: S
     Ok(Value::Bool(true))
 }
 
-fn audio_spatial_set_listener_orientation(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_set_listener_orientation(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("spatial_audio.set_listener_orientation", 6, &args, span)?;
     let fx = to_f64(&args[0], "fx", span)?;
     let fy = to_f64(&args[1], "fy", span)?;
@@ -447,7 +494,11 @@ fn audio_spatial_set_listener_orientation(_ev: &mut Evaluator, args: Vec<Value>,
     Ok(Value::Bool(true))
 }
 
-fn audio_spatial_set_listener_velocity(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_set_listener_velocity(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("spatial_audio.set_listener_velocity", 3, &args, span)?;
     let vx = to_f64(&args[0], "vx", span)?;
     let vy = to_f64(&args[1], "vy", span)?;
@@ -458,7 +509,11 @@ fn audio_spatial_set_listener_velocity(_ev: &mut Evaluator, args: Vec<Value>, sp
     Ok(Value::Bool(true))
 }
 
-fn audio_spatial_create_source(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_create_source(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let pos = if !args.is_empty() {
         Vec3::from_shae_value(&args[0], "spatial_audio.create_source pos", span)?
     } else {
@@ -493,7 +548,11 @@ fn audio_spatial_create_source(_ev: &mut Evaluator, args: Vec<Value>, span: Span
     Ok(Value::Int(id as i64))
 }
 
-fn audio_spatial_set_source_pos(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_set_source_pos(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("spatial_audio.set_source_pos", 4, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
@@ -512,7 +571,11 @@ fn audio_spatial_set_source_pos(_ev: &mut Evaluator, args: Vec<Value>, span: Spa
     }
 }
 
-fn audio_spatial_set_source_velocity(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_set_source_velocity(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("spatial_audio.set_source_velocity", 4, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
@@ -531,9 +594,16 @@ fn audio_spatial_set_source_velocity(_ev: &mut Evaluator, args: Vec<Value>, span
     }
 }
 
-fn audio_spatial_spatialize_tone(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_spatialize_tone(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.len() < 5 {
-        return Err(RuntimeError::new("spatial_audio.spatialize_tone requires (wave, freq, ms, listener, source)".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "spatial_audio.spatialize_tone requires (wave, freq, ms, listener, source)".to_string(),
+        )
+        .at(span));
     }
     let wave = match &args[0] {
         Value::String(s) => s.clone(),
@@ -558,7 +628,11 @@ fn audio_spatial_spatialize_tone(_ev: &mut Evaluator, args: Vec<Value>, span: Sp
     Ok(Value::Array(Arc::new(RwLock::new(arr))))
 }
 
-fn audio_spatial_speed_of_sound(_ev: &mut Evaluator, _args: Vec<Value>, _span: Span) -> Result<Value, RuntimeError> {
+fn audio_spatial_speed_of_sound(
+    _ev: &mut Evaluator,
+    _args: Vec<Value>,
+    _span: Span,
+) -> Result<Value, RuntimeError> {
     Ok(Value::Float(SPEED_OF_SOUND))
 }
 
@@ -577,7 +651,12 @@ fn val_to_f64(v: &Value) -> Option<f64> {
 
 fn to_f64(v: &Value, fn_name: &str, span: Span) -> Result<f64, RuntimeError> {
     val_to_f64(v).ok_or_else(|| {
-        RuntimeError::new(format!("{}: expected number, got {}", fn_name, v.type_name())).at(span)
+        RuntimeError::new(format!(
+            "{}: expected number, got {}",
+            fn_name,
+            v.type_name()
+        ))
+        .at(span)
     })
 }
 

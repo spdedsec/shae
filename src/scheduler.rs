@@ -71,14 +71,7 @@ impl Scheduler {
                 .name(format!("shae-sched-{}", worker_id))
                 .spawn(move || {
                     worker_loop(
-                        worker_id,
-                        worker,
-                        inj,
-                        stl,
-                        sleep_cnt,
-                        p_lock,
-                        p_cvar,
-                        s_down,
+                        worker_id, worker, inj, stl, sleep_cnt, p_lock, p_cvar, s_down,
                     );
                 })
                 .expect("Failed to spawn scheduler worker thread");
@@ -121,8 +114,7 @@ impl Scheduler {
 
     /// Checks if all worker threads are currently sleeping/idle.
     pub fn is_idle(&self) -> bool {
-        self.sleeping_count.load(Ordering::SeqCst) == self.num_workers
-            && self.injector.is_empty()
+        self.sleeping_count.load(Ordering::SeqCst) == self.num_workers && self.injector.is_empty()
     }
 
     /// Notifies one sleeping worker that work is available.
@@ -161,6 +153,7 @@ pub fn global_scheduler() -> &'static Scheduler {
 }
 
 /// Main execution loop for each worker thread.
+#[allow(clippy::too_many_arguments)]
 fn worker_loop(
     worker_id: usize,
     worker: Worker<SchedItem>,
@@ -183,7 +176,7 @@ fn worker_loop(
 
         // 1. Periodic global injector check (every 64 ticks) to guarantee fairness
         // and prevent local loops from starving externally injected tasks.
-        let mut next_item = if tick % 64 == 0 {
+        let mut next_item = if tick.is_multiple_of(64) {
             find_injector_item(&injector, &worker)
         } else {
             None

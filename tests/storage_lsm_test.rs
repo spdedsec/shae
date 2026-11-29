@@ -4,7 +4,12 @@ use std::path::{Path, PathBuf};
 struct TempDir(PathBuf);
 impl TempDir {
     fn new(prefix: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("{}_{}_{}", prefix, std::process::id(), fastrand::u64(..)));
+        let p = std::env::temp_dir().join(format!(
+            "{}_{}_{}",
+            prefix,
+            std::process::id(),
+            fastrand::u64(..)
+        ));
         let _ = std::fs::create_dir_all(&p);
         TempDir(p)
     }
@@ -24,7 +29,8 @@ fn test_shae_lsm_crud_lifecycle() {
     let db_path = dir.path().join("lsm_crud_db");
     let db_path_str = db_path.to_str().unwrap();
 
-    let script1 = format!(r#"
+    let script1 = format!(
+        r#"
         use {{ open, put, get, delete, has, flush, close }} from "std:db:lsm";
 
         let path = "{}";
@@ -53,13 +59,20 @@ fn test_shae_lsm_crud_lifecycle() {
         assert(has(db, "customer:102") == false, "deleted key has() must be false");
 
         close(db);
-    "#, db_path_str);
+    "#,
+        db_path_str
+    );
 
     let res1 = run_vm(&script1);
-    assert!(res1.is_ok(), "First script execution failed: {:?}", res1.err());
+    assert!(
+        res1.is_ok(),
+        "First script execution failed: {:?}",
+        res1.err()
+    );
 
     // Reopen DB from disk and verify persistence across SSTables
-    let script2 = format!(r#"
+    let script2 = format!(
+        r#"
         use {{ open, get, has, close }} from "std:db:lsm";
 
         let path = "{}";
@@ -69,10 +82,16 @@ fn test_shae_lsm_crud_lifecycle() {
         assert(get(db, "customer:102") == null, "deleted key remains deleted across restart");
 
         close(db);
-    "#, db_path_str);
+    "#,
+        db_path_str
+    );
 
     let res2 = run_vm(&script2);
-    assert!(res2.is_ok(), "Second script execution failed: {:?}", res2.err());
+    assert!(
+        res2.is_ok(),
+        "Second script execution failed: {:?}",
+        res2.err()
+    );
 }
 
 #[test]
@@ -81,7 +100,8 @@ fn test_shae_lsm_range_scan_and_compaction() {
     let db_path = dir.path().join("lsm_scan_db");
     let db_path_str = db_path.to_str().unwrap();
 
-    let script = format!(r#"
+    let script = format!(
+        r#"
         use {{ open, put, delete, scan, flush, compact, stats, close }} from "std:db:lsm";
 
         let path = "{}";
@@ -125,8 +145,14 @@ fn test_shae_lsm_range_scan_and_compaction() {
         assert(post_items.len == 4, "all non-deleted items intact after compaction");
 
         close(db);
-    "#, db_path_str);
+    "#,
+        db_path_str
+    );
 
     let res = run_vm(&script);
-    assert!(res.is_ok(), "Range scan script execution failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "Range scan script execution failed: {:?}",
+        res.err()
+    );
 }

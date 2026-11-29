@@ -262,6 +262,8 @@ pub struct ActorExecutionState {
 }
 
 /// Internal thread-shared state for an individual actor.
+pub type ExitListener = Arc<dyn Fn(&str, &ActorStatus) + Send + Sync>;
+
 pub struct ActorInner {
     pub id: String,
     pub mailbox: Mailbox,
@@ -270,7 +272,7 @@ pub struct ActorInner {
     pub completed: Mutex<bool>,
     pub completion_cv: Condvar,
     pub execution_state: Mutex<ActorExecutionState>,
-    pub exit_listeners: Mutex<Vec<Arc<dyn Fn(&str, &ActorStatus) + Send + Sync>>>,
+    pub exit_listeners: Mutex<Vec<ExitListener>>,
 }
 
 /// Public lightweight handle to an actor.
@@ -326,7 +328,8 @@ impl ActorRef {
                     Ordering::SeqCst,
                 ) {
                     Ok(_) => {
-                        crate::scheduler::global_scheduler().schedule_actor(Arc::clone(&self.inner));
+                        crate::scheduler::global_scheduler()
+                            .schedule_actor(Arc::clone(&self.inner));
                         break;
                     }
                     Err(actual) => current = actual,
@@ -402,12 +405,12 @@ impl ActorRef {
     /// Synchronously sends a message and awaits the actor's response via an ephemeral channel.
     /// Default timeout is 5000 milliseconds if timeout is None.
     pub fn ask(&self, msg: Value, timeout: Option<Duration>) -> Result<Value, ActorError> {
-        if let Some(cur) = current_actor() {
-            if cur.id() == self.inner.id {
-                return Err(ActorError::EvaluationError(
-                    "Deadlock detected: actor cannot ask() itself synchronously".into(),
-                ));
-            }
+        if let Some(cur) = current_actor()
+            && cur.id() == self.inner.id
+        {
+            return Err(ActorError::EvaluationError(
+                "Deadlock detected: actor cannot ask() itself synchronously".into(),
+            ));
         }
 
         {
@@ -440,20 +443,20 @@ impl ActorRef {
                     Ok(g) => g,
                     Err(p) => p.into_inner(),
                 };
-                if items.len() == 2 {
-                    if let Value::String(ref tag) = items[0] {
-                        if tag == "ok" {
-                            return Ok(items[1].clone());
-                        } else if tag == "err" {
-                            let err_str = match &items[1] {
-                                Value::String(s) => s.clone(),
-                                other => other.to_string(),
-                            };
-                            if err_str == "Actor stopped" {
-                                return Err(ActorError::ActorStopped);
-                            }
-                            return Err(ActorError::ActorFailed(err_str));
+                if items.len() == 2
+                    && let Value::String(ref tag) = items[0]
+                {
+                    if tag == "ok" {
+                        return Ok(items[1].clone());
+                    } else if tag == "err" {
+                        let err_str = match &items[1] {
+                            Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        };
+                        if err_str == "Actor stopped" {
+                            return Err(ActorError::ActorStopped);
                         }
+                        return Err(ActorError::ActorFailed(err_str));
                     }
                 }
                 Ok(Value::Array(Arc::clone(&arr)))
@@ -509,17 +512,17 @@ impl ActorRef {
                     Ok(g) => g,
                     Err(p) => p.into_inner(),
                 };
-                if items.len() == 2 {
-                    if let Value::String(ref tag) = items[0] {
-                        if tag == "ok" {
-                            return Ok(true);
-                        } else if tag == "err" {
-                            let err_str = match &items[1] {
-                                Value::String(s) => s.clone(),
-                                other => other.to_string(),
-                            };
-                            return Err(ActorError::ActorFailed(err_str));
-                        }
+                if items.len() == 2
+                    && let Value::String(ref tag) = items[0]
+                {
+                    if tag == "ok" {
+                        return Ok(true);
+                    } else if tag == "err" {
+                        let err_str = match &items[1] {
+                            Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        };
+                        return Err(ActorError::ActorFailed(err_str));
                     }
                 }
                 Ok(true)
@@ -675,15 +678,18 @@ impl ActorInner {
 
         self.sched_state.store(ACTOR_IDLE, Ordering::SeqCst);
 
-        if !self.mailbox.is_empty() {
-            if self.sched_state.compare_exchange(
-                ACTOR_IDLE,
-                ACTOR_SCHEDULED,
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            ).is_ok() {
-                return true;
-            }
+        if !self.mailbox.is_empty()
+            && self
+                .sched_state
+                .compare_exchange(
+                    ACTOR_IDLE,
+                    ACTOR_SCHEDULED,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                )
+                .is_ok()
+        {
+            return true;
         }
 
         false
@@ -738,67 +744,59 @@ impl ActorInner {
                 other => other,
             };
 
-            if reload_ok {
-                if let Some(mig_val) = migration_fn {
-                    if !matches!(mig_val, Value::Null) {
-                        let cur = exec.current_state.clone().unwrap_or(Value::Null);
-                        let mig_fn_val = match mig_val {
-                            Value::String(ref code) => {
-                                let mut ev = match &exec.handler_kind {
-                                    HandlerKind::Shae { evaluator, .. } => {
-                                        Evaluator::with_env_cache_file(
-                                            evaluator.global_env.clone(),
-                                            evaluator.module_cache.clone(),
-                                            evaluator.current_file.clone(),
-                                        )
-                                    }
-                                    _ => Evaluator::new(),
-                                };
-                                let trimmed = code.trim();
-                                let runnable = if trimmed.starts_with("fn(")
-                                    || trimmed.starts_with("fn (")
-                                {
-                                    format!("let _m = {}; _m", trimmed)
-                                } else {
-                                    code.to_string()
-                                };
-                                match crate::run_in_evaluator(&runnable, &mut ev) {
-                                    Ok(v) => Some(v),
-                                    Err(e) => {
-                                        reload_ok = false;
-                                        reload_err = Some(format!(
-                                            "Failed to compile migration code: {}",
-                                            e
-                                        ));
-                                        None
-                                    }
-                                }
-                            }
-                            other => Some(other),
+            if reload_ok
+                && let Some(mig_val) = migration_fn
+                && !matches!(mig_val, Value::Null)
+            {
+                let cur = exec.current_state.clone().unwrap_or(Value::Null);
+                let mig_fn_val = match mig_val {
+                    Value::String(ref code) => {
+                        let mut ev = match &exec.handler_kind {
+                            HandlerKind::Shae { evaluator, .. } => Evaluator::with_env_cache_file(
+                                evaluator.global_env.clone(),
+                                evaluator.module_cache.clone(),
+                                evaluator.current_file.clone(),
+                            ),
+                            _ => Evaluator::new(),
                         };
-
-                        if reload_ok {
-                            if let Some(mig_fn) = mig_fn_val {
-                                let mig_eval = match &mut exec.handler_kind {
-                                    HandlerKind::Shae { evaluator, .. } => evaluator
-                                        .call_value(&mig_fn, vec![cur], span)
-                                        .map_err(|e| e.to_string()),
-                                    _ => {
-                                        let mut ev = Evaluator::new();
-                                        ev.call_value(&mig_fn, vec![cur], span)
-                                            .map_err(|e| e.to_string())
-                                    }
-                                };
-                                match mig_eval {
-                                    Ok(new_st) => {
-                                        exec.current_state = Some(new_st);
-                                    }
-                                    Err(e) => {
-                                        reload_ok = false;
-                                        reload_err = Some(format!("Migration failed: {}", e));
-                                    }
-                                }
+                        let trimmed = code.trim();
+                        let runnable = if trimmed.starts_with("fn(") || trimmed.starts_with("fn (")
+                        {
+                            format!("let _m = {}; _m", trimmed)
+                        } else {
+                            code.to_string()
+                        };
+                        match crate::run_in_evaluator(&runnable, &mut ev) {
+                            Ok(v) => Some(v),
+                            Err(e) => {
+                                reload_ok = false;
+                                reload_err =
+                                    Some(format!("Failed to compile migration code: {}", e));
+                                None
                             }
+                        }
+                    }
+                    other => Some(other),
+                };
+
+                if reload_ok && let Some(mig_fn) = mig_fn_val {
+                    let mig_eval = match &mut exec.handler_kind {
+                        HandlerKind::Shae { evaluator, .. } => evaluator
+                            .call_value(&mig_fn, vec![cur], span)
+                            .map_err(|e| e.to_string()),
+                        _ => {
+                            let mut ev = Evaluator::new();
+                            ev.call_value(&mig_fn, vec![cur], span)
+                                .map_err(|e| e.to_string())
+                        }
+                    };
+                    match mig_eval {
+                        Ok(new_st) => {
+                            exec.current_state = Some(new_st);
+                        }
+                        Err(e) => {
+                            reload_ok = false;
+                            reload_err = Some(format!("Migration failed: {}", e));
                         }
                     }
                 }
@@ -845,14 +843,14 @@ impl ActorInner {
             ActorMessage::Reload { .. } | ActorMessage::Stop => unreachable!(),
         };
 
-        let eval_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            match &mut exec.handler_kind {
-                HandlerKind::NativeStateless(f) => f(payload),
-                HandlerKind::NativeStateful(f) => {
-                    let st = exec.current_state.take().unwrap_or(Value::Null);
-                    let res = f(st, payload)?;
-                    if is_ask {
-                        if let Value::Map(ref m) = res {
+        let eval_result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                match &mut exec.handler_kind {
+                    HandlerKind::NativeStateless(f) => f(payload),
+                    HandlerKind::NativeStateful(f) => {
+                        let st = exec.current_state.take().unwrap_or(Value::Null);
+                        let res = f(st, payload)?;
+                        if is_ask && let Value::Map(ref m) = res {
                             let guard = match m.read() {
                                 Ok(g) => g,
                                 Err(p) => p.into_inner(),
@@ -864,21 +862,19 @@ impl ActorInner {
                                 return Ok(reply);
                             }
                         }
+                        exec.current_state = Some(res.clone());
+                        Ok(res)
                     }
-                    exec.current_state = Some(res.clone());
-                    Ok(res)
-                }
-                HandlerKind::Shae { evaluator, handler } => match &mut exec.current_state {
-                    None => evaluator
-                        .call_value(handler, vec![payload], span)
-                        .map_err(|e| e.to_string()),
-                    Some(st) => {
-                        let args = vec![st.clone(), payload];
-                        let step_result = evaluator
-                            .call_value(handler, args, span)
-                            .map_err(|e| e.to_string())?;
-                        if is_ask {
-                            if let Value::Map(ref m) = step_result {
+                    HandlerKind::Shae { evaluator, handler } => match &mut exec.current_state {
+                        None => evaluator
+                            .call_value(handler, vec![payload], span)
+                            .map_err(|e| e.to_string()),
+                        Some(st) => {
+                            let args = vec![st.clone(), payload];
+                            let step_result = evaluator
+                                .call_value(handler, args, span)
+                                .map_err(|e| e.to_string())?;
+                            if is_ask && let Value::Map(ref m) = step_result {
                                 let guard = match m.read() {
                                     Ok(g) => g,
                                     Err(p) => p.into_inner(),
@@ -890,13 +886,12 @@ impl ActorInner {
                                     return Ok(reply);
                                 }
                             }
+                            *st = step_result.clone();
+                            Ok(step_result)
                         }
-                        *st = step_result.clone();
-                        Ok(step_result)
-                    }
-                },
-            }
-        }));
+                    },
+                }
+            }));
 
         match eval_result {
             Ok(Ok(return_val)) => {
@@ -1734,7 +1729,10 @@ impl SupervisorRef {
         let loop_inner = Arc::clone(&inner);
         let thread_name = format!("shae-sup-{}", id_str);
         let handle = match thread::Builder::new().name(thread_name).spawn(move || {
-            *loop_inner.supervisor_thread_id.lock().unwrap_or_else(|p| p.into_inner()) = Some(thread::current().id());
+            *loop_inner
+                .supervisor_thread_id
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()) = Some(thread::current().id());
             supervisor_monitor_loop(loop_inner, rx);
         }) {
             Ok(h) => h,
@@ -2072,7 +2070,11 @@ impl SupervisorRef {
         self.inner.cascade_stop_all();
 
         let current_tid = thread::current().id();
-        let sup_tid = *self.inner.supervisor_thread_id.lock().unwrap_or_else(|p| p.into_inner());
+        let sup_tid = *self
+            .inner
+            .supervisor_thread_id
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         if Some(current_tid) != sup_tid {
             let handle = {
                 let mut guard = match self.inner.thread_handle.lock() {
@@ -2091,7 +2093,11 @@ impl SupervisorRef {
 
     pub fn join(&self) -> Result<(), SupervisorError> {
         let current_tid = thread::current().id();
-        let sup_tid = *self.inner.supervisor_thread_id.lock().unwrap_or_else(|p| p.into_inner());
+        let sup_tid = *self
+            .inner
+            .supervisor_thread_id
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         if Some(current_tid) == sup_tid {
             return Ok(());
         }
@@ -2458,7 +2464,7 @@ fn handle_child_exit(
                                 Ok(g) => g,
                                 Err(p) => p.into_inner(),
                             };
-                            for (_, c) in state.map.iter_mut() {
+                            for c in state.map.values_mut() {
                                 c.explicitly_restarting = false;
                             }
                         }
@@ -2546,10 +2552,10 @@ impl ActorRegistry {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
-        if let Some(existing) = reg.get(trimmed) {
-            if existing.is_alive() {
-                return Err(ActorError::NameAlreadyRegistered(trimmed.to_string()));
-            }
+        if let Some(existing) = reg.get(trimmed)
+            && existing.is_alive()
+        {
+            return Err(ActorError::NameAlreadyRegistered(trimmed.to_string()));
         }
 
         reg.insert(trimmed.to_string(), actor);
@@ -2562,10 +2568,10 @@ impl ActorRegistry {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
-        if let Some(actor) = reg.get(name) {
-            if actor.is_alive() {
-                return Some(Arc::clone(actor));
-            }
+        if let Some(actor) = reg.get(name)
+            && actor.is_alive()
+        {
+            return Some(Arc::clone(actor));
         }
         None
     }
@@ -2900,14 +2906,13 @@ pub(crate) mod tests {
         let cloned = outer_array.deep_clone();
 
         // Mutate deep nested map in original
-        if let Value::Array(ref arr) = outer_array {
-            if let Value::StructInstance { ref fields, .. } = arr.read().unwrap()[0] {
-                if let Some(Value::Map(m)) = fields.read().unwrap().get("metrics") {
-                    m.write()
-                        .unwrap()
-                        .insert("counter".to_string(), Value::Int(9999));
-                }
-            }
+        if let Value::Array(ref arr) = outer_array
+            && let Value::StructInstance { ref fields, .. } = arr.read().unwrap()[0]
+            && let Some(Value::Map(m)) = fields.read().unwrap().get("metrics")
+        {
+            m.write()
+                .unwrap()
+                .insert("counter".to_string(), Value::Int(9999));
         }
 
         // Verify clone retains 10
@@ -3024,10 +3029,10 @@ pub(crate) mod tests {
     #[test]
     fn test_ask_pattern_immediate_error_isolation() {
         let actor = ActorRef::spawn_fn(|msg| {
-            if let Value::String(s) = msg {
-                if s == "crash" {
-                    return Err("Deliberate failure".into());
-                }
+            if let Value::String(s) = msg
+                && s == "crash"
+            {
+                return Err("Deliberate failure".into());
             }
             Ok(Value::String("ok".into()))
         });
@@ -3134,18 +3139,15 @@ pub(crate) mod tests {
         // Wait for supervisor to restart Worker 1
         let mut w1_restarted = None;
         for _ in 0..100 {
-            if let Some(child) = sup.get_child("sup_o4o_w1") {
-                if child.is_alive()
-                    && (child.id() != w1_initial.id() || child.status() == ActorStatus::Running)
-                {
-                    if child
-                        .ask(Value::Int(0), Some(Duration::from_millis(50)))
-                        .is_ok()
-                    {
-                        w1_restarted = Some(child);
-                        break;
-                    }
-                }
+            if let Some(child) = sup.get_child("sup_o4o_w1")
+                && child.is_alive()
+                && (child.id() != w1_initial.id() || child.status() == ActorStatus::Running)
+                && child
+                    .ask(Value::Int(0), Some(Duration::from_millis(50)))
+                    .is_ok()
+            {
+                w1_restarted = Some(child);
+                break;
             }
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -3220,18 +3222,17 @@ pub(crate) mod tests {
         let mut both_restarted = false;
         for _ in 0..100 {
             if let (Some(w1), Some(w2)) = (sup.get_child("sup_a4o_w1"), sup.get_child("sup_a4o_w2"))
+                && w1.is_alive()
+                && w2.is_alive()
+                && let (Ok(s1), Ok(s2)) = (
+                    w1.ask(Value::Int(0), Some(Duration::from_millis(50))),
+                    w2.ask(Value::Int(0), Some(Duration::from_millis(50))),
+                )
+                && s1 == Value::Int(0)
+                && s2 == Value::Int(50)
             {
-                if w1.is_alive() && w2.is_alive() {
-                    if let (Ok(s1), Ok(s2)) = (
-                        w1.ask(Value::Int(0), Some(Duration::from_millis(50))),
-                        w2.ask(Value::Int(0), Some(Duration::from_millis(50))),
-                    ) {
-                        if s1 == Value::Int(0) && s2 == Value::Int(50) {
-                            both_restarted = true;
-                            break;
-                        }
-                    }
-                }
+                both_restarted = true;
+                break;
             }
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -3254,10 +3255,10 @@ pub(crate) mod tests {
         };
 
         let spec = ChildSpec::from_fn("sup_rl_looper", |msg| {
-            if let Value::String(ref s) = msg {
-                if s == "crash" {
-                    return Err("crash loop item".into());
-                }
+            if let Value::String(ref s) = msg
+                && s == "crash"
+            {
+                return Err("crash loop item".into());
             }
             Ok(Value::Null)
         });
@@ -3268,14 +3269,14 @@ pub(crate) mod tests {
         // Induce tight crash loop (crash 4 times rapidly)
         for _ in 0..4 {
             for _ in 0..50 {
-                if let Some(child) = sup.get_child("sup_rl_looper") {
-                    if child.is_alive() {
-                        let _ = child.ask(
-                            Value::String("crash".into()),
-                            Some(Duration::from_millis(100)),
-                        );
-                        break;
-                    }
+                if let Some(child) = sup.get_child("sup_rl_looper")
+                    && child.is_alive()
+                {
+                    let _ = child.ask(
+                        Value::String("crash".into()),
+                        Some(Duration::from_millis(100)),
+                    );
+                    break;
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -3430,7 +3431,7 @@ pub(crate) mod tests {
             while r1.load(Ordering::Relaxed) {
                 idx += 1;
                 let id = format!("sup_deadlock_test_worker_{}", idx % 10);
-                let spec = ChildSpec::from_fn(id.clone(), |msg| Ok(msg));
+                let spec = ChildSpec::from_fn(id.clone(), Ok);
                 if s1.start_child(spec).is_ok() {
                     let _ = s1.stop_child(&id);
                 }

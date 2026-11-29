@@ -362,7 +362,7 @@ return res
 
     let src = std::fs::read_to_string(proj.dir.join("src/main.shae")).unwrap();
     let check_resp = client
-        .post(&format!("{}/api/check", ide.url()))
+        .post(format!("{}/api/check", ide.url()))
         .header("Content-Type", "application/json")
         .body(json!({ "code": src, "source": src }).to_string())
         .send()
@@ -397,7 +397,7 @@ return res
     );
 
     let reg_resp = client
-        .get(&format!("{}/packages/shae-net-protocol.json", mock_reg.url))
+        .get(format!("{}/packages/shae-net-protocol.json", mock_reg.url))
         .send()
         .expect("Query package index");
     assert_eq!(reg_resp.status(), 200);

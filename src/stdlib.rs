@@ -211,7 +211,7 @@ fn fs_write_bytes(
                     }
                     Value::Float(f) => {
                         let n = *f as i64;
-                        if n < 0 || n > 255 {
+                        if !(0..=255).contains(&n) {
                             return Err(RuntimeError::new(format!(
                                 "fs.write_bytes: byte at index {} out of range [0, 255]: {}",
                                 idx, f
@@ -327,7 +327,7 @@ fn fs_read_dir(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Valu
                     let name = entry.file_name().to_string_lossy().to_string();
                     list.push(Value::String(name));
                 }
-                list.sort_by(|a, b| a.to_display().cmp(&b.to_display()));
+                list.sort_by_key(|a| a.to_display());
                 Ok(Value::Array(Arc::new(RwLock::new(list))))
             }
             Err(e) => Err(RuntimeError::new(format!(
@@ -2424,12 +2424,11 @@ fn parse_dotenv_content(content: &str) -> IndexMap<String, Value> {
         if let Some((k, v)) = clean.split_once('=') {
             let key = k.trim().to_string();
             let mut val = v.trim();
-            if (val.starts_with('"') && val.ends_with('"'))
-                || (val.starts_with('\'') && val.ends_with('\''))
+            if ((val.starts_with('"') && val.ends_with('"'))
+                || (val.starts_with('\'') && val.ends_with('\'')))
+                && val.len() >= 2
             {
-                if val.len() >= 2 {
-                    val = &val[1..val.len() - 1];
-                }
+                val = &val[1..val.len() - 1];
             }
             map.insert(key, Value::String(val.to_string()));
         }
@@ -3043,20 +3042,20 @@ fn csv_parse(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
     let mut delimiter = ',';
     let mut typed = true;
 
-    if args.len() > 1 {
-        if let Value::Map(opts) = &args[1] {
-            let guard = opts.read().unwrap();
-            if let Some(Value::Bool(b)) = guard.get("headers") {
-                has_headers = *b;
-            }
-            if let Some(Value::String(d)) = guard.get("delimiter") {
-                if let Some(first_char) = d.chars().next() {
-                    delimiter = first_char;
-                }
-            }
-            if let Some(Value::Bool(t)) = guard.get("typed") {
-                typed = *t;
-            }
+    if args.len() > 1
+        && let Value::Map(opts) = &args[1]
+    {
+        let guard = opts.read().unwrap();
+        if let Some(Value::Bool(b)) = guard.get("headers") {
+            has_headers = *b;
+        }
+        if let Some(Value::String(d)) = guard.get("delimiter")
+            && let Some(first_char) = d.chars().next()
+        {
+            delimiter = first_char;
+        }
+        if let Some(Value::Bool(t)) = guard.get("typed") {
+            typed = *t;
         }
     }
 
@@ -3076,19 +3075,19 @@ fn csv_stringify(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Va
     let mut delimiter = ',';
     let mut headers = None;
 
-    if args.len() > 1 {
-        if let Value::Map(opts) = &args[1] {
-            let guard = opts.read().unwrap();
-            if let Some(Value::String(d)) = guard.get("delimiter") {
-                if let Some(first_char) = d.chars().next() {
-                    delimiter = first_char;
-                }
-            }
-            if let Some(Value::Array(h_arr)) = guard.get("headers") {
-                let h_guard = h_arr.read().unwrap();
-                let custom: Vec<String> = h_guard.iter().map(|v| v.to_display()).collect();
-                headers = Some(custom);
-            }
+    if args.len() > 1
+        && let Value::Map(opts) = &args[1]
+    {
+        let guard = opts.read().unwrap();
+        if let Some(Value::String(d)) = guard.get("delimiter")
+            && let Some(first_char) = d.chars().next()
+        {
+            delimiter = first_char;
+        }
+        if let Some(Value::Array(h_arr)) = guard.get("headers") {
+            let h_guard = h_arr.read().unwrap();
+            let custom: Vec<String> = h_guard.iter().map(|v| v.to_display()).collect();
+            headers = Some(custom);
         }
     }
 
@@ -4056,11 +4055,11 @@ fn actor_supervisor(
                     Ok(guard) => guard,
                     Err(p) => p.into_inner(),
                 };
-                if let Some(strat_val) = g.get("strategy") {
-                    if let Value::String(s) = strat_val {
-                        config.strategy = RestartStrategy::from_str_loose(s)
-                            .map_err(|e| e.to_runtime_error(span))?;
-                    }
+                if let Some(strat_val) = g.get("strategy")
+                    && let Value::String(s) = strat_val
+                {
+                    config.strategy =
+                        RestartStrategy::from_str_loose(s).map_err(|e| e.to_runtime_error(span))?;
                 }
                 if let Some(mr_val) = g.get("max_restarts").or_else(|| g.get("maxRestarts")) {
                     match mr_val {
@@ -4087,19 +4086,19 @@ fn actor_supervisor(
                         }
                     }
                 }
-                if let Some(id_val) = g.get("id").or_else(|| g.get("name")) {
-                    if let Value::String(s) = id_val {
-                        custom_id = Some(s.clone());
-                    }
+                if let Some(id_val) = g.get("id").or_else(|| g.get("name"))
+                    && let Value::String(s) = id_val
+                {
+                    custom_id = Some(s.clone());
                 }
-                if let Some(children_val) = g.get("children").or_else(|| g.get("specs")) {
-                    if let Value::Array(arr) = children_val {
-                        let cg = match arr.read() {
-                            Ok(guard) => guard,
-                            Err(p) => p.into_inner(),
-                        };
-                        raw_children = cg.clone();
-                    }
+                if let Some(children_val) = g.get("children").or_else(|| g.get("specs"))
+                    && let Value::Array(arr) = children_val
+                {
+                    let cg = match arr.read() {
+                        Ok(guard) => guard,
+                        Err(p) => p.into_inner(),
+                    };
+                    raw_children = cg.clone();
                 }
             }
             _ => {
@@ -4115,11 +4114,11 @@ fn actor_supervisor(
                 Ok(guard) => guard,
                 Err(p) => p.into_inner(),
             };
-            if let Some(strat_val) = g.get("strategy") {
-                if let Value::String(s) = strat_val {
-                    config.strategy =
-                        RestartStrategy::from_str_loose(s).map_err(|e| e.to_runtime_error(span))?;
-                }
+            if let Some(strat_val) = g.get("strategy")
+                && let Value::String(s) = strat_val
+            {
+                config.strategy =
+                    RestartStrategy::from_str_loose(s).map_err(|e| e.to_runtime_error(span))?;
             }
             if let Some(mr_val) = g.get("max_restarts").or_else(|| g.get("maxRestarts")) {
                 match mr_val {
@@ -4144,10 +4143,10 @@ fn actor_supervisor(
                     }
                 }
             }
-            if let Some(id_val) = g.get("id").or_else(|| g.get("name")) {
-                if let Value::String(s) = id_val {
-                    custom_id = Some(s.clone());
-                }
+            if let Some(id_val) = g.get("id").or_else(|| g.get("name"))
+                && let Value::String(s) = id_val
+            {
+                custom_id = Some(s.clone());
             }
         } else {
             return Err(RuntimeError::new("supervisor() config must be a map".into()).at(span));

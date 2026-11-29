@@ -60,7 +60,7 @@ impl Profiler {
         }
 
         // Periodically record folded stack sample for flamegraphs
-        if self.instruction_count % 100 == 0 && !self.call_stack.is_empty() {
+        if self.instruction_count.is_multiple_of(100) && !self.call_stack.is_empty() {
             let stack_repr = self
                 .call_stack
                 .iter()
@@ -120,7 +120,7 @@ impl Profiler {
         let total_time = self.start_time.elapsed();
 
         let mut functions: Vec<FunctionMetric> = self.function_stats.into_values().collect();
-        functions.sort_by(|a, b| b.total_time.cmp(&a.total_time));
+        functions.sort_by_key(|f| std::cmp::Reverse(f.total_time));
 
         let mut top_opcodes: Vec<(OpCode, usize)> = Vec::new();
         for (idx, &count) in self.opcode_counts.iter().enumerate() {
@@ -129,7 +129,7 @@ impl Profiler {
                 top_opcodes.push((op, count));
             }
         }
-        top_opcodes.sort_by(|a, b| b.1.cmp(&a.1));
+        top_opcodes.sort_by_key(|x| std::cmp::Reverse(x.1));
 
         ProfileReport {
             total_time,

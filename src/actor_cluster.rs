@@ -1045,17 +1045,17 @@ impl ClusterNode {
         match reply {
             Ok(Value::Array(arr)) => {
                 let items = arr.read().unwrap();
-                if items.len() == 2 {
-                    if let Value::String(ref tag) = items[0] {
-                        if tag == "ok" {
-                            return Ok(items[1].clone());
-                        } else if tag == "err" {
-                            let err_str = match &items[1] {
-                                Value::String(s) => s.clone(),
-                                other => other.to_string(),
-                            };
-                            return Err(ActorError::ActorFailed(err_str));
-                        }
+                if items.len() == 2
+                    && let Value::String(ref tag) = items[0]
+                {
+                    if tag == "ok" {
+                        return Ok(items[1].clone());
+                    } else if tag == "err" {
+                        let err_str = match &items[1] {
+                            Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        };
+                        return Err(ActorError::ActorFailed(err_str));
                     }
                 }
                 Ok(Value::Array(Arc::clone(&arr)))
@@ -1129,17 +1129,17 @@ impl ClusterNode {
         match reply {
             Ok(Value::Array(arr)) => {
                 let items = arr.read().unwrap();
-                if items.len() == 2 {
-                    if let Value::String(ref tag) = items[0] {
-                        if tag == "ok" {
-                            return Ok(true);
-                        } else if tag == "err" {
-                            let err_str = match &items[1] {
-                                Value::String(s) => s.clone(),
-                                other => other.to_string(),
-                            };
-                            return Err(ActorError::ActorFailed(err_str));
-                        }
+                if items.len() == 2
+                    && let Value::String(ref tag) = items[0]
+                {
+                    if tag == "ok" {
+                        return Ok(true);
+                    } else if tag == "err" {
+                        let err_str = match &items[1] {
+                            Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        };
+                        return Err(ActorError::ActorFailed(err_str));
                     }
                 }
                 Ok(true)
@@ -1312,10 +1312,10 @@ impl ClusterNode {
         let addr = self.address();
         let _ = TcpStream::connect(&addr);
 
-        if let Ok(mut g) = self.listener_thread.lock() {
-            if let Some(h) = g.take() {
-                let _ = h.join();
-            }
+        if let Ok(mut g) = self.listener_thread.lock()
+            && let Some(h) = g.take()
+        {
+            let _ = h.join();
         }
     }
 
@@ -1383,16 +1383,16 @@ impl ClusterNode {
         };
 
         // Validate auth cookie if configured
-        if let Some(ref expected_cookie) = self.cookie {
-            if peer_cookie.as_ref() != Some(expected_cookie) {
-                let reject = ClusterWireMsg::HandshakeReject {
-                    reason: "Authentication cookie mismatch".into(),
-                };
-                if let Ok(bytes) = serde_json::to_vec(&reject) {
-                    let _ = write_frame(&mut transport, &bytes);
-                }
-                return;
+        if let Some(ref expected_cookie) = self.cookie
+            && peer_cookie.as_ref() != Some(expected_cookie)
+        {
+            let reject = ClusterWireMsg::HandshakeReject {
+                reason: "Authentication cookie mismatch".into(),
+            };
+            if let Ok(bytes) = serde_json::to_vec(&reject) {
+                let _ = write_frame(&mut transport, &bytes);
             }
+            return;
         }
 
         // Reply with HandshakeAck
@@ -1454,11 +1454,9 @@ impl ClusterNode {
                         }
                         has_sent = true;
                     }
-                    if has_sent {
-                        if transport.flush().is_err() {
-                            peer_clone.is_alive.store(false, Ordering::Relaxed);
-                            break;
-                        }
+                    if has_sent && transport.flush().is_err() {
+                        peer_clone.is_alive.store(false, Ordering::Relaxed);
+                        break;
                     }
                     if !peer_clone.is_alive.load(Ordering::Relaxed) {
                         break;
@@ -1755,12 +1753,12 @@ pub fn set_global_cluster(node: Arc<ClusterNode>) {
 }
 
 pub fn clear_global_cluster() {
-    if let Some(lock) = GLOBAL_CLUSTER.get() {
-        if let Ok(mut g) = lock.write() {
-            if let Some(ref node) = *g {
-                node.stop();
-            }
-            *g = None;
+    if let Some(lock) = GLOBAL_CLUSTER.get()
+        && let Ok(mut g) = lock.write()
+    {
+        if let Some(ref node) = *g {
+            node.stop();
         }
+        *g = None;
     }
 }

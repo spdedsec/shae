@@ -17,7 +17,11 @@ fn test_gossip_lifecycle_and_members_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "gossip lifecycle script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "gossip lifecycle script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -45,7 +49,11 @@ fn test_gossip_failure_detection_and_timeout_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "gossip failure detection script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "gossip failure detection script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -71,5 +79,9 @@ fn test_gossip_rumor_dissemination_and_self_refutation_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "gossip self refutation script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "gossip self refutation script failed: {:?}",
+        res.err()
+    );
 }

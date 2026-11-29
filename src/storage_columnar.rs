@@ -23,6 +23,7 @@ pub enum ColumnType {
 }
 
 impl ColumnType {
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "int" | "integer" | "i64" => Some(ColumnType::Int),
@@ -55,6 +56,7 @@ pub enum FilterOp {
 }
 
 impl FilterOp {
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s {
             "==" | "=" | "eq" => Some(FilterOp::Eq),
@@ -79,6 +81,7 @@ pub enum AggOp {
 }
 
 impl AggOp {
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "sum" => Some(AggOp::Sum),
@@ -97,10 +100,22 @@ impl AggOp {
 
 #[derive(Debug, Clone)]
 pub enum ColumnVector {
-    Int { values: Vec<i64>, nulls: Vec<bool> },
-    Float { values: Vec<f64>, nulls: Vec<bool> },
-    Str { values: Vec<String>, nulls: Vec<bool> },
-    Bool { values: Vec<bool>, nulls: Vec<bool> },
+    Int {
+        values: Vec<i64>,
+        nulls: Vec<bool>,
+    },
+    Float {
+        values: Vec<f64>,
+        nulls: Vec<bool>,
+    },
+    Str {
+        values: Vec<String>,
+        nulls: Vec<bool>,
+    },
+    Bool {
+        values: Vec<bool>,
+        nulls: Vec<bool>,
+    },
 }
 
 impl ColumnVector {
@@ -353,7 +368,7 @@ impl ColumnVector {
             AggOp::Count => {
                 let mut count = 0i64;
                 for i in 0..n {
-                    let active = mask.map_or(true, |m| m.get(i).copied().unwrap_or(false));
+                    let active = mask.is_none_or(|m| m.get(i).copied().unwrap_or(false));
                     if active {
                         let is_null = match self {
                             ColumnVector::Int { nulls, .. } => nulls[i],
@@ -372,7 +387,7 @@ impl ColumnVector {
                 ColumnVector::Int { values, nulls } => {
                     let mut sum = 0i64;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             sum += values[i];
                         }
                     }
@@ -381,7 +396,7 @@ impl ColumnVector {
                 ColumnVector::Float { values, nulls } => {
                     let mut sum = 0.0f64;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             sum += values[i];
                         }
                     }
@@ -394,7 +409,7 @@ impl ColumnVector {
                     let mut sum = 0.0f64;
                     let mut count = 0usize;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             sum += values[i] as f64;
                             count += 1;
                         }
@@ -409,7 +424,7 @@ impl ColumnVector {
                     let mut sum = 0.0f64;
                     let mut count = 0usize;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             sum += values[i];
                             count += 1;
                         }
@@ -426,7 +441,7 @@ impl ColumnVector {
                 ColumnVector::Int { values, nulls } => {
                     let mut min_val: Option<i64> = None;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             let v = values[i];
                             min_val = Some(min_val.map_or(v, |m| m.min(v)));
                         }
@@ -436,7 +451,7 @@ impl ColumnVector {
                 ColumnVector::Float { values, nulls } => {
                     let mut min_val: Option<f64> = None;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             let v = values[i];
                             min_val = Some(min_val.map_or(v, |m| m.min(v)));
                         }
@@ -446,7 +461,7 @@ impl ColumnVector {
                 ColumnVector::Str { values, nulls } => {
                     let mut min_val: Option<&str> = None;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             let v = values[i].as_str();
                             min_val = Some(min_val.map_or(v, |m| m.min(v)));
                         }
@@ -459,7 +474,7 @@ impl ColumnVector {
                 ColumnVector::Int { values, nulls } => {
                     let mut max_val: Option<i64> = None;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             let v = values[i];
                             max_val = Some(max_val.map_or(v, |m| m.max(v)));
                         }
@@ -469,7 +484,7 @@ impl ColumnVector {
                 ColumnVector::Float { values, nulls } => {
                     let mut max_val: Option<f64> = None;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             let v = values[i];
                             max_val = Some(max_val.map_or(v, |m| m.max(v)));
                         }
@@ -479,7 +494,7 @@ impl ColumnVector {
                 ColumnVector::Str { values, nulls } => {
                     let mut max_val: Option<&str> = None;
                     for i in 0..n {
-                        if !nulls[i] && mask.map_or(true, |m| m.get(i).copied().unwrap_or(false)) {
+                        if !nulls[i] && mask.is_none_or(|m| m.get(i).copied().unwrap_or(false)) {
                             let v = values[i].as_str();
                             max_val = Some(max_val.map_or(v, |m| m.max(v)));
                         }
@@ -624,7 +639,10 @@ impl ColumnarTable {
         })
     }
 
-    pub fn aggregate(&self, agg_specs: &IndexMap<String, (String, AggOp)>) -> Result<IndexMap<String, Value>, String> {
+    pub fn aggregate(
+        &self,
+        agg_specs: &IndexMap<String, (String, AggOp)>,
+    ) -> Result<IndexMap<String, Value>, String> {
         let mut result = IndexMap::new();
 
         for (out_name, (col_name, op)) in agg_specs {
@@ -763,22 +781,41 @@ pub fn build_columnar_module() -> Value {
     Value::Map(Arc::new(RwLock::new(map)))
 }
 
-fn columnar_create(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_create(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("columnar.create", 1, &args, span)?;
 
     let schema_map = match &args[0] {
         Value::Map(m) => m.read().unwrap().clone(),
-        _ => return Err(RuntimeError::new("columnar.create: expected schema map { col_name: 'type' }".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.create: expected schema map { col_name: 'type' }".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let mut schema = IndexMap::new();
     for (k, v) in schema_map {
         let type_str = match v {
             Value::String(s) => s,
-            _ => return Err(RuntimeError::new(format!("columnar.create: column '{}' type must be a string", k)).at(span)),
+            _ => {
+                return Err(RuntimeError::new(format!(
+                    "columnar.create: column '{}' type must be a string",
+                    k
+                ))
+                .at(span));
+            }
         };
         let col_type = ColumnType::from_str(&type_str).ok_or_else(|| {
-            RuntimeError::new(format!("columnar.create: unknown type '{}' for column '{}'", type_str, k)).at(span)
+            RuntimeError::new(format!(
+                "columnar.create: unknown type '{}' for column '{}'",
+                type_str, k
+            ))
+            .at(span)
         })?;
         schema.insert(k, col_type);
     }
@@ -793,16 +830,28 @@ fn columnar_create(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(Value::Int(id as i64))
 }
 
-fn columnar_insert(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_insert(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("columnar.insert", 2, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("columnar.insert: expected table id (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("columnar.insert: expected table id (int)".to_string()).at(span),
+            );
+        }
     };
 
     let row = match &args[1] {
         Value::Map(m) => m.read().unwrap().clone(),
-        _ => return Err(RuntimeError::new("columnar.insert: expected row map".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("columnar.insert: expected row map".to_string()).at(span),
+            );
+        }
     };
 
     let registry = get_tbl_registry().read().unwrap();
@@ -816,23 +865,43 @@ fn columnar_insert(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(Value::Int(tbl.row_count as i64))
 }
 
-fn columnar_insert_batch(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_insert_batch(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("columnar.insert_batch", 2, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("columnar.insert_batch: expected table id (int)".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.insert_batch: expected table id (int)".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let batch_map = match &args[1] {
         Value::Map(m) => m.read().unwrap().clone(),
-        _ => return Err(RuntimeError::new("columnar.insert_batch: expected map of column arrays".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.insert_batch: expected map of column arrays".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let mut batch = IndexMap::new();
     for (k, v) in batch_map {
         let arr = match v {
             Value::Array(a) => a.read().unwrap().clone(),
-            _ => return Err(RuntimeError::new(format!("columnar.insert_batch: column '{}' must be an array", k)).at(span)),
+            _ => {
+                return Err(RuntimeError::new(format!(
+                    "columnar.insert_batch: column '{}' must be an array",
+                    k
+                ))
+                .at(span));
+            }
         };
         batch.insert(k, arr);
     }
@@ -848,21 +917,39 @@ fn columnar_insert_batch(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     Ok(Value::Int(count as i64))
 }
 
-fn columnar_filter(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_filter(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("columnar.filter", 4, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("columnar.filter: expected table id (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("columnar.filter: expected table id (int)".to_string()).at(span),
+            );
+        }
     };
 
     let col_name = match &args[1] {
         Value::String(s) => s.as_str(),
-        _ => return Err(RuntimeError::new("columnar.filter: expected column name string".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.filter: expected column name string".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let op_str = match &args[2] {
         Value::String(s) => s.as_str(),
-        _ => return Err(RuntimeError::new("columnar.filter: expected operator string ('==', '>', etc.)".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.filter: expected operator string ('==', '>', etc.)".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let op = FilterOp::from_str(op_str).ok_or_else(|| {
@@ -879,9 +966,9 @@ fn columnar_filter(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     };
 
     let tbl = tbl_arc.lock().unwrap();
-    let new_tbl = tbl.filter(col_name, op, target_val).map_err(|e| {
-        RuntimeError::new(format!("columnar.filter failed: {}", e)).at(span)
-    })?;
+    let new_tbl = tbl
+        .filter(col_name, op, target_val)
+        .map_err(|e| RuntimeError::new(format!("columnar.filter failed: {}", e)).at(span))?;
 
     let new_id = NEXT_TBL_ID.fetch_add(1, Ordering::SeqCst);
     get_tbl_registry()
@@ -892,16 +979,30 @@ fn columnar_filter(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(Value::Int(new_id as i64))
 }
 
-fn columnar_aggregate(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_aggregate(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("columnar.aggregate", 2, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("columnar.aggregate: expected table id (int)".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.aggregate: expected table id (int)".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let spec_map = match &args[1] {
         Value::Map(m) => m.read().unwrap().clone(),
-        _ => return Err(RuntimeError::new("columnar.aggregate: expected agg spec map { out_col: [in_col, op] }".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.aggregate: expected agg spec map { out_col: [in_col, op] }".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let mut agg_specs = IndexMap::new();
@@ -910,19 +1011,38 @@ fn columnar_aggregate(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resu
             Value::Array(a) => {
                 let arr = a.read().unwrap();
                 if arr.len() != 2 {
-                    return Err(RuntimeError::new("columnar.aggregate: spec array must have 2 elements [col, op]".to_string()).at(span));
+                    return Err(RuntimeError::new(
+                        "columnar.aggregate: spec array must have 2 elements [col, op]".to_string(),
+                    )
+                    .at(span));
                 }
                 let col = match &arr[0] {
                     Value::String(s) => s.clone(),
-                    _ => return Err(RuntimeError::new("columnar.aggregate: column name must be string".to_string()).at(span)),
+                    _ => {
+                        return Err(RuntimeError::new(
+                            "columnar.aggregate: column name must be string".to_string(),
+                        )
+                        .at(span));
+                    }
                 };
                 let op = match &arr[1] {
                     Value::String(s) => s.clone(),
-                    _ => return Err(RuntimeError::new("columnar.aggregate: op must be string ('sum', 'avg', etc.)".to_string()).at(span)),
+                    _ => {
+                        return Err(RuntimeError::new(
+                            "columnar.aggregate: op must be string ('sum', 'avg', etc.)"
+                                .to_string(),
+                        )
+                        .at(span));
+                    }
                 };
                 (col, op)
             }
-            _ => return Err(RuntimeError::new("columnar.aggregate: spec values must be arrays [col, op]".to_string()).at(span)),
+            _ => {
+                return Err(RuntimeError::new(
+                    "columnar.aggregate: spec values must be arrays [col, op]".to_string(),
+                )
+                .at(span));
+            }
         };
 
         let agg_op = AggOp::from_str(&op_str).ok_or_else(|| {
@@ -938,28 +1058,47 @@ fn columnar_aggregate(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resu
     })?;
 
     let tbl = tbl_arc.lock().unwrap();
-    let result = tbl.aggregate(&agg_specs).map_err(|e| {
-        RuntimeError::new(format!("columnar.aggregate failed: {}", e)).at(span)
-    })?;
+    let result = tbl
+        .aggregate(&agg_specs)
+        .map_err(|e| RuntimeError::new(format!("columnar.aggregate failed: {}", e)).at(span))?;
 
     Ok(Value::Map(Arc::new(RwLock::new(result))))
 }
 
-fn columnar_group_by(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_group_by(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("columnar.group_by", 3, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("columnar.group_by: expected table id (int)".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.group_by: expected table id (int)".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let group_col = match &args[1] {
         Value::String(s) => s.as_str(),
-        _ => return Err(RuntimeError::new("columnar.group_by: expected group column name string".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.group_by: expected group column name string".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let spec_map = match &args[2] {
         Value::Map(m) => m.read().unwrap().clone(),
-        _ => return Err(RuntimeError::new("columnar.group_by: expected agg spec map { out_col: [in_col, op] }".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "columnar.group_by: expected agg spec map { out_col: [in_col, op] }".to_string(),
+            )
+            .at(span));
+        }
     };
 
     let mut agg_specs = IndexMap::new();
@@ -968,19 +1107,37 @@ fn columnar_group_by(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
             Value::Array(a) => {
                 let arr = a.read().unwrap();
                 if arr.len() != 2 {
-                    return Err(RuntimeError::new("columnar.group_by: spec array must have 2 elements [col, op]".to_string()).at(span));
+                    return Err(RuntimeError::new(
+                        "columnar.group_by: spec array must have 2 elements [col, op]".to_string(),
+                    )
+                    .at(span));
                 }
                 let col = match &arr[0] {
                     Value::String(s) => s.clone(),
-                    _ => return Err(RuntimeError::new("columnar.group_by: column name must be string".to_string()).at(span)),
+                    _ => {
+                        return Err(RuntimeError::new(
+                            "columnar.group_by: column name must be string".to_string(),
+                        )
+                        .at(span));
+                    }
                 };
                 let op = match &arr[1] {
                     Value::String(s) => s.clone(),
-                    _ => return Err(RuntimeError::new("columnar.group_by: op must be string".to_string()).at(span)),
+                    _ => {
+                        return Err(RuntimeError::new(
+                            "columnar.group_by: op must be string".to_string(),
+                        )
+                        .at(span));
+                    }
                 };
                 (col, op)
             }
-            _ => return Err(RuntimeError::new("columnar.group_by: spec values must be arrays [col, op]".to_string()).at(span)),
+            _ => {
+                return Err(RuntimeError::new(
+                    "columnar.group_by: spec values must be arrays [col, op]".to_string(),
+                )
+                .at(span));
+            }
         };
 
         let agg_op = AggOp::from_str(&op_str).ok_or_else(|| {
@@ -996,9 +1153,9 @@ fn columnar_group_by(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     })?;
 
     let tbl = tbl_arc.lock().unwrap();
-    let rows = tbl.group_by(group_col, &agg_specs).map_err(|e| {
-        RuntimeError::new(format!("columnar.group_by failed: {}", e)).at(span)
-    })?;
+    let rows = tbl
+        .group_by(group_col, &agg_specs)
+        .map_err(|e| RuntimeError::new(format!("columnar.group_by failed: {}", e)).at(span))?;
 
     let values: Vec<Value> = rows
         .into_iter()
@@ -1008,14 +1165,22 @@ fn columnar_group_by(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     Ok(Value::Array(Arc::new(RwLock::new(values))))
 }
 
-fn columnar_to_rows(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_to_rows(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
         return Err(RuntimeError::new("columnar.to_rows requires table id".to_string()).at(span));
     }
 
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("columnar.to_rows: expected table id (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("columnar.to_rows: expected table id (int)".to_string()).at(span),
+            );
+        }
     };
 
     let limit = if args.len() > 1 {
@@ -1036,11 +1201,19 @@ fn columnar_to_rows(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result
     Ok(tbl.to_shae_rows(limit))
 }
 
-fn columnar_count(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_count(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("columnar.count", 1, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("columnar.count: expected table id (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("columnar.count: expected table id (int)".to_string()).at(span),
+            );
+        }
     };
 
     let registry = get_tbl_registry().read().unwrap();
@@ -1052,11 +1225,19 @@ fn columnar_count(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<V
     Ok(Value::Int(tbl.row_count as i64))
 }
 
-fn columnar_close(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn columnar_close(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("columnar.close", 1, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("columnar.close: expected table id (int)".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("columnar.close: expected table id (int)".to_string()).at(span),
+            );
+        }
     };
 
     let mut registry = get_tbl_registry().write().unwrap();
@@ -1106,11 +1287,15 @@ mod tests {
         assert_eq!(tbl.row_count, 3);
 
         // Filter: active == true
-        let active_tbl = tbl.filter("active", FilterOp::Eq, &Value::Bool(true)).unwrap();
+        let active_tbl = tbl
+            .filter("active", FilterOp::Eq, &Value::Bool(true))
+            .unwrap();
         assert_eq!(active_tbl.row_count, 2);
 
         // Filter: amount > 80.0
-        let high_val = tbl.filter("amount", FilterOp::Gt, &Value::Float(80.0)).unwrap();
+        let high_val = tbl
+            .filter("amount", FilterOp::Gt, &Value::Float(80.0))
+            .unwrap();
         assert_eq!(high_val.row_count, 2);
     }
 
@@ -1168,16 +1353,25 @@ mod tests {
 
         let mut agg_specs = IndexMap::new();
         agg_specs.insert("avg_salary".to_string(), ("salary".to_string(), AggOp::Avg));
-        agg_specs.insert("total_salary".to_string(), ("salary".to_string(), AggOp::Sum));
+        agg_specs.insert(
+            "total_salary".to_string(),
+            ("salary".to_string(), AggOp::Sum),
+        );
 
         let groups = tbl.group_by("dept", &agg_specs).unwrap();
         assert_eq!(groups.len(), 2);
 
-        let eng_group = groups.iter().find(|g| g.get("dept") == Some(&Value::String("Eng".to_string()))).unwrap();
+        let eng_group = groups
+            .iter()
+            .find(|g| g.get("dept") == Some(&Value::String("Eng".to_string())))
+            .unwrap();
         assert_eq!(eng_group.get("avg_salary"), Some(&Value::Float(130.0)));
         assert_eq!(eng_group.get("total_salary"), Some(&Value::Float(260.0)));
 
-        let sales_group = groups.iter().find(|g| g.get("dept") == Some(&Value::String("Sales".to_string()))).unwrap();
+        let sales_group = groups
+            .iter()
+            .find(|g| g.get("dept") == Some(&Value::String("Sales".to_string())))
+            .unwrap();
         assert_eq!(sales_group.get("avg_salary"), Some(&Value::Float(90.0)));
         assert_eq!(sales_group.get("total_salary"), Some(&Value::Float(90.0)));
     }

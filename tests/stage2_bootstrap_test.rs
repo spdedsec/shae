@@ -1,11 +1,35 @@
 use shae::run_file;
 use shae::run_file_vm;
 use std::fs;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
 
 static BOOTSTRAP_LOCK: Mutex<()> = Mutex::new(());
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(suffix: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "shae_stage2_boot_{}_{}_{}",
+            suffix,
+            std::process::id(),
+            fastrand::u64(..)
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("Failed to create temp directory");
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
 
 fn run_with_large_stack<F: FnOnce() + Send + 'static>(f: F) {
     let handle = std::thread::Builder::new()
@@ -22,10 +46,11 @@ fn get_shae_binary() -> std::path::PathBuf {
             return pb;
         }
     }
+    let bin_name = if cfg!(windows) { "shae.exe" } else { "shae" };
     if let Ok(cur) = std::env::current_exe() {
         let mut path = cur.clone();
         path.pop(); // deps
-        path.push("shae");
+        path.push(bin_name);
         if path.exists() {
             return path;
         }
@@ -33,12 +58,12 @@ fn get_shae_binary() -> std::path::PathBuf {
         path2.pop(); // deps
         path2.pop(); // debug
         path2.push("debug");
-        path2.push("shae");
+        path2.push(bin_name);
         if path2.exists() {
             return path2;
         }
     }
-    std::path::PathBuf::from("./target/debug/shae")
+    std::path::PathBuf::from(format!("./target/debug/{}", bin_name))
 }
 
 #[test]
@@ -75,10 +100,17 @@ fn test_stage0_to_stage1_to_stage2_bootstrap_pipeline_and_bit_parity() {
         shae_bin
     );
 
-    let stage0_bin = Path::new("target/shaec");
-    let stage1_shaec = Path::new("target/shaec_stage2.shaec");
-    let stage2_shaec = Path::new("target/shaec_stage3.shaec");
-    let stage3_from_run = Path::new("target/shaec_stage3_from_run.shaec");
+    let temp = TempDir::new("pipeline");
+    let stage0_bin_pb = temp
+        .path
+        .join(if cfg!(windows) { "shaec.exe" } else { "shaec" });
+    let stage1_shaec_pb = temp.path.join("shaec_stage2.shaec");
+    let stage2_shaec_pb = temp.path.join("shaec_stage3.shaec");
+    let stage3_from_run_pb = temp.path.join("shaec_stage3_from_run.shaec");
+    let stage0_bin = stage0_bin_pb.as_path();
+    let stage1_shaec = stage1_shaec_pb.as_path();
+    let stage2_shaec = stage2_shaec_pb.as_path();
+    let stage3_from_run = stage3_from_run_pb.as_path();
 
     if stage0_bin.exists() {
         let _ = fs::remove_file(stage0_bin);
@@ -95,7 +127,7 @@ fn test_stage0_to_stage1_to_stage2_bootstrap_pipeline_and_bit_parity() {
 
     // Step 0: Link Stage 0 compiler standalone binary (shae link lib/compiler/main.shae -o target/shaec)
     let status = Command::new(&shae_bin)
-        .args(&[
+        .args([
             "link",
             "lib/compiler/main.shae",
             "-o",
@@ -116,7 +148,7 @@ fn test_stage0_to_stage1_to_stage2_bootstrap_pipeline_and_bit_parity() {
 
     // Step 1: Stage 0 compiler compiles lib/compiler/main.shae -> Stage 1 bytecode (target/shaec_stage2.shaec)
     let status = Command::new(stage0_bin)
-        .args(&[
+        .args([
             "compile",
             "lib/compiler/main.shae",
             "-o",
@@ -129,7 +161,7 @@ fn test_stage0_to_stage1_to_stage2_bootstrap_pipeline_and_bit_parity() {
 
     // Step 2a: Direct execution - Stage 1 compiler bytecode compiles lib/compiler/main.shae -> Stage 2 bytecode (target/shaec_stage3.shaec)
     let status = Command::new(&shae_bin)
-        .args(&[
+        .args([
             stage1_shaec.to_str().unwrap(),
             "compile",
             "lib/compiler/main.shae",
@@ -143,7 +175,7 @@ fn test_stage0_to_stage1_to_stage2_bootstrap_pipeline_and_bit_parity() {
 
     // Step 2b: Subcommand execution - shae run <stage1.shaec> compile lib/compiler/main.shae -o target/shaec_stage3_from_run.shaec
     let status_run = Command::new(&shae_bin)
-        .args(&[
+        .args([
             "run",
             stage1_shaec.to_str().unwrap(),
             "compile",
@@ -153,8 +185,14 @@ fn test_stage0_to_stage1_to_stage2_bootstrap_pipeline_and_bit_parity() {
         ])
         .status()
         .expect("Failed to execute Stage 1 bytecode compiler via 'shae run'");
-    assert!(status_run.success(), "Stage 2 'shae run' compilation failed");
-    assert!(stage3_from_run.exists(), "Stage 2 bytecode from 'shae run' was not created");
+    assert!(
+        status_run.success(),
+        "Stage 2 'shae run' compilation failed"
+    );
+    assert!(
+        stage3_from_run.exists(),
+        "Stage 2 bytecode from 'shae run' was not created"
+    );
 
     // Step 3: Bit-for-bit parity check between Stage 1, Stage 2, and Stage 2 from 'shae run'
     let b1 = fs::read(stage1_shaec).expect("Failed to read Stage 1 bytecode");
@@ -192,10 +230,14 @@ fn test_stage0_stage1_compilation_parity_on_user_targets() {
     let shae_bin = get_shae_binary();
     assert!(shae_bin.exists(), "shae CLI binary must exist");
 
-    let stage0_bin = Path::new("target/shaec");
+    let temp = TempDir::new("user_target");
+    let stage0_bin_pb = temp
+        .path
+        .join(if cfg!(windows) { "shaec.exe" } else { "shaec" });
+    let stage0_bin = stage0_bin_pb.as_path();
     if !stage0_bin.exists() {
         let status = Command::new(&shae_bin)
-            .args(&[
+            .args([
                 "link",
                 "lib/compiler/main.shae",
                 "-o",
@@ -213,10 +255,11 @@ fn test_stage0_stage1_compilation_parity_on_user_targets() {
         }
     }
 
-    let stage1_shaec = Path::new("target/shaec_stage2.shaec");
+    let stage1_shaec_pb = temp.path.join("shaec_stage2.shaec");
+    let stage1_shaec = stage1_shaec_pb.as_path();
     if !stage1_shaec.exists() {
         let status = Command::new(stage0_bin)
-            .args(&[
+            .args([
                 "compile",
                 "lib/compiler/main.shae",
                 "-o",
@@ -228,8 +271,10 @@ fn test_stage0_stage1_compilation_parity_on_user_targets() {
     }
 
     let target_sample = "tests/shae/sample_target.shae";
-    let s0_out = Path::new("target/sample_from_s0.shaec");
-    let s1_out = Path::new("target/sample_from_s1.shaec");
+    let s0_out_pb = temp.path.join("sample_from_s0.shaec");
+    let s1_out_pb = temp.path.join("sample_from_s1.shaec");
+    let s0_out = s0_out_pb.as_path();
+    let s1_out = s1_out_pb.as_path();
 
     if s0_out.exists() {
         let _ = fs::remove_file(s0_out);
@@ -240,7 +285,7 @@ fn test_stage0_stage1_compilation_parity_on_user_targets() {
 
     // Compile with Stage 0
     let status_s0 = Command::new(stage0_bin)
-        .args(&["compile", target_sample, "-o", s0_out.to_str().unwrap()])
+        .args(["compile", target_sample, "-o", s0_out.to_str().unwrap()])
         .status()
         .expect("Stage 0 compilation of target sample failed");
     assert!(status_s0.success());
@@ -248,7 +293,7 @@ fn test_stage0_stage1_compilation_parity_on_user_targets() {
 
     // Compile with Stage 1
     let status_s1 = Command::new(&shae_bin)
-        .args(&[
+        .args([
             stage1_shaec.to_str().unwrap(),
             "compile",
             target_sample,
@@ -297,10 +342,14 @@ fn test_stage0_stage1_unary_not_parity() {
     let shae_bin = get_shae_binary();
     assert!(shae_bin.exists(), "shae CLI binary must exist");
 
-    let stage0_bin = Path::new("target/shaec");
+    let temp = TempDir::new("unary_not");
+    let stage0_bin_pb = temp
+        .path
+        .join(if cfg!(windows) { "shaec.exe" } else { "shaec" });
+    let stage0_bin = stage0_bin_pb.as_path();
     if !stage0_bin.exists() {
         let status = Command::new(&shae_bin)
-            .args(&[
+            .args([
                 "link",
                 "lib/compiler/main.shae",
                 "-o",
@@ -318,10 +367,11 @@ fn test_stage0_stage1_unary_not_parity() {
         }
     }
 
-    let stage1_shaec = Path::new("target/shaec_stage2.shaec");
+    let stage1_shaec_pb = temp.path.join("shaec_stage2.shaec");
+    let stage1_shaec = stage1_shaec_pb.as_path();
     if !stage1_shaec.exists() {
         let status = Command::new(stage0_bin)
-            .args(&[
+            .args([
                 "compile",
                 "lib/compiler/main.shae",
                 "-o",
@@ -332,27 +382,39 @@ fn test_stage0_stage1_unary_not_parity() {
         assert!(status.success());
     }
 
-    let test_script = Path::new("target/test_not_parity.shae");
+    let test_script_pb = temp.path.join("test_not_parity.shae");
+    let test_script = test_script_pb.as_path();
     fs::write(
         test_script,
         "let a = not true\nlet b = !false\nif a == false and b == true { return 42 }\nreturn 0\n",
     )
     .expect("Failed to write test_not_parity.shae");
 
-    let s0_out = Path::new("target/not_from_s0.shaec");
-    let s1_out = Path::new("target/not_from_s1.shaec");
+    let s0_out_pb = temp.path.join("not_from_s0.shaec");
+    let s1_out_pb = temp.path.join("not_from_s1.shaec");
+    let s0_out = s0_out_pb.as_path();
+    let s1_out = s1_out_pb.as_path();
 
-    if s0_out.exists() { let _ = fs::remove_file(s0_out); }
-    if s1_out.exists() { let _ = fs::remove_file(s1_out); }
+    if s0_out.exists() {
+        let _ = fs::remove_file(s0_out);
+    }
+    if s1_out.exists() {
+        let _ = fs::remove_file(s1_out);
+    }
 
     let status_s0 = Command::new(stage0_bin)
-        .args(&["compile", test_script.to_str().unwrap(), "-o", s0_out.to_str().unwrap()])
+        .args([
+            "compile",
+            test_script.to_str().unwrap(),
+            "-o",
+            s0_out.to_str().unwrap(),
+        ])
         .status()
         .expect("Stage 0 compilation of not target failed");
     assert!(status_s0.success());
 
     let status_s1 = Command::new(&shae_bin)
-        .args(&[
+        .args([
             stage1_shaec.to_str().unwrap(),
             "compile",
             test_script.to_str().unwrap(),
@@ -371,7 +433,11 @@ fn test_stage0_stage1_unary_not_parity() {
     );
 
     let vm_res = run_file_vm(s1_out.to_str().unwrap());
-    assert!(vm_res.is_ok(), "Compiled unary not bytecode must run cleanly on VM: {:?}", vm_res.err());
+    assert!(
+        vm_res.is_ok(),
+        "Compiled unary not bytecode must run cleanly on VM: {:?}",
+        vm_res.err()
+    );
 
     let _ = fs::remove_file(test_script);
     let _ = fs::remove_file(s0_out);

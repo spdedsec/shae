@@ -21,10 +21,10 @@ fn get_current_thread_count() -> Option<usize> {
         for line in status.lines() {
             if line.starts_with("Threads:") {
                 let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    if let Ok(count) = parts[1].parse::<usize>() {
-                        return Some(count);
-                    }
+                if parts.len() >= 2
+                    && let Ok(count) = parts[1].parse::<usize>()
+                {
+                    return Some(count);
                 }
             }
         }
@@ -39,10 +39,10 @@ fn get_current_thread_count() -> Option<usize> {
 #[test]
 fn test_empirical_stateless_err_containment() {
     let actor = ActorRef::spawn_fn(|msg| {
-        if let Value::String(ref s) = msg {
-            if s == "fail" {
-                return Err("Simulated stateless handler error".into());
-            }
+        if let Value::String(ref s) = msg
+            && s == "fail"
+        {
+            return Err("Simulated stateless handler error".into());
         }
         Ok(Value::String("ok".into()))
     });
@@ -170,10 +170,10 @@ fn test_empirical_ask_error_race_condition() {
 
     for i in 0..iterations {
         let actor = ActorRef::spawn_fn(|msg| {
-            if let Value::String(s) = msg {
-                if s == "fail" {
-                    return Err("instant_err".into());
-                }
+            if let Value::String(s) = msg
+                && s == "fail"
+            {
+                return Err("instant_err".into());
             }
             Ok(Value::Null)
         });
@@ -285,10 +285,11 @@ fn test_empirical_multi_threaded_ask_timeout_storm() {
             let res = a.ask(Value::Int(1), Some(Duration::from_millis(60)));
             let elapsed = start.elapsed();
 
-            if let Err(ActorError::Timeout) = res {
-                if elapsed >= Duration::from_millis(50) && elapsed < Duration::from_millis(400) {
-                    tc.fetch_add(1, Ordering::Relaxed);
-                }
+            if let Err(ActorError::Timeout) = res
+                && elapsed >= Duration::from_millis(50)
+                && elapsed < Duration::from_millis(400)
+            {
+                tc.fetch_add(1, Ordering::Relaxed);
             }
         }));
     }
@@ -454,9 +455,9 @@ fn test_empirical_registry_duplicate_registration_race() {
         .map(|_| ActorRef::spawn_fn(|_| Ok(Value::Null)))
         .collect();
 
-    for i in 0..thread_count {
+    for actor_ref in &actors {
         let b = Arc::clone(&barrier);
-        let actor = Arc::clone(&actors[i]);
+        let actor = Arc::clone(actor_ref);
         let sc = Arc::clone(&success_count);
         let dec = Arc::clone(&duplicate_error_count);
 
