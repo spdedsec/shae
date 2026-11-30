@@ -68,10 +68,10 @@ impl ShaeFont {
                 prev_char = None;
                 continue;
             }
-            if let Some(prev) = prev_char {
-                if let Some(kern) = self.font.horizontal_kern(prev, ch, size_px) {
-                    current_width += kern;
-                }
+            if let Some(prev) = prev_char
+                && let Some(kern) = self.font.horizontal_kern(prev, ch, size_px)
+            {
+                current_width += kern;
             }
             let metrics = self.font.metrics(ch, size_px);
             current_width += metrics.advance_width;
@@ -86,6 +86,7 @@ impl ShaeFont {
         (max_width, total_height)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_text_to_buffer(
         &self,
         buffer: &mut [u32],
@@ -97,7 +98,7 @@ impl ShaeFont {
         color: u32,
         size_px: f32,
     ) {
-        let text_alpha = ((color >> 24) & 0xFF) as u32;
+        let text_alpha = (color >> 24) & 0xFF;
         let eff_base_alpha = if text_alpha == 0 { 255 } else { text_alpha };
         let r_fg = (color >> 16) & 0xFF;
         let g_fg = (color >> 8) & 0xFF;
@@ -121,10 +122,10 @@ impl ShaeFont {
                 continue;
             }
 
-            if let Some(prev) = prev_char {
-                if let Some(kern) = self.font.horizontal_kern(prev, ch, size_px) {
-                    pen_x += kern;
-                }
+            if let Some(prev) = prev_char
+                && let Some(kern) = self.font.horizontal_kern(prev, ch, size_px)
+            {
+                pen_x += kern;
             }
 
             let glyph = self.get_glyph(ch, size_px);
@@ -150,7 +151,7 @@ impl ShaeFont {
                         continue;
                     }
 
-                    let alpha = ((eff_base_alpha * (cov as u32)) / 255) as u32;
+                    let alpha = (eff_base_alpha * (cov as u32)) / 255;
                     let win_idx = win_row_idx + (px as usize);
 
                     if alpha >= 255 {

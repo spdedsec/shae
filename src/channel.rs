@@ -42,6 +42,12 @@ impl SelectToken {
     }
 }
 
+impl Default for SelectToken {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Debug)]
 enum RendezvousResult<T> {
     Success(T),
@@ -350,7 +356,11 @@ impl fmt::Debug for Channel {
         write!(
             f,
             "Channel {{ len: {}, capacity: {:?}, closed: {} }}",
-            if inner.capacity == Some(0) { 0 } else { inner.queue.len() },
+            if inner.capacity == Some(0) {
+                0
+            } else {
+                inner.queue.len()
+            },
             inner.capacity,
             inner.closed
         )
@@ -358,18 +368,18 @@ impl fmt::Debug for Channel {
 }
 
 fn check_value_type(val: &Value, expected: &TypeAnnotation) -> bool {
-    match (expected, val) {
-        (TypeAnnotation::Any, _) => true,
-        (TypeAnnotation::Int, Value::Int(_)) => true,
-        (TypeAnnotation::Float, Value::Float(_)) => true,
-        (TypeAnnotation::String, Value::String(_)) => true,
-        (TypeAnnotation::Bool, Value::Bool(_)) => true,
-        (TypeAnnotation::Null, Value::Null) => true,
-        (TypeAnnotation::Array(_), Value::Array(_)) => true,
-        (TypeAnnotation::Map { .. }, Value::Map(_)) => true,
-        (TypeAnnotation::Channel(_), Value::Channel(_)) => true,
-        _ => false,
-    }
+    matches!(
+        (expected, val),
+        (TypeAnnotation::Any, _)
+            | (TypeAnnotation::Int, Value::Int(_))
+            | (TypeAnnotation::Float, Value::Float(_))
+            | (TypeAnnotation::String, Value::String(_))
+            | (TypeAnnotation::Bool, Value::Bool(_))
+            | (TypeAnnotation::Null, Value::Null)
+            | (TypeAnnotation::Array(_), Value::Array(_))
+            | (TypeAnnotation::Map { .. }, Value::Map(_))
+            | (TypeAnnotation::Channel(_), Value::Channel(_))
+    )
 }
 
 impl Channel {
@@ -414,15 +424,15 @@ impl Channel {
             return Err(RuntimeError::new("Cannot send on a closed channel".into()).at(span));
         }
 
-        if let Some(ref expected) = inner.elem_type {
-            if !check_value_type(&val, expected) {
-                return Err(RuntimeError::new(format!(
-                    "Type error: channel expects element type '{}', but got '{}'",
-                    expected,
-                    val.type_name()
-                ))
-                .at(span));
-            }
+        if let Some(ref expected) = inner.elem_type
+            && !check_value_type(&val, expected)
+        {
+            return Err(RuntimeError::new(format!(
+                "Type error: channel expects element type '{}', but got '{}'",
+                expected,
+                val.type_name()
+            ))
+            .at(span));
         }
 
         // Unbuffered rendezvous channel
@@ -475,11 +485,11 @@ impl Channel {
                 }
             }
 
-            if let Some(cap) = inner.capacity {
-                if inner.queue.len() >= cap {
-                    inner = self.not_full.wait(inner).unwrap();
-                    continue;
-                }
+            if let Some(cap) = inner.capacity
+                && inner.queue.len() >= cap
+            {
+                inner = self.not_full.wait(inner).unwrap();
+                continue;
             }
 
             inner.queue.push_back(val);
@@ -674,51 +684,51 @@ impl Channel {
         let mut inner = self.inner.lock().unwrap();
 
         // 1. Buffered elements
-        if inner.capacity != Some(0) {
-            if let Some(val) = inner.queue.pop_front() {
-                let mut guard = token.state.lock().unwrap();
-                if guard.is_some() {
-                    // Token already claimed elsewhere, put back
-                    inner.queue.push_front(val);
-                    return None;
-                }
-                *guard = Some(SelectWinner {
-                    case_idx,
-                    value: Some(val.clone()),
-                });
-                drop(guard);
-                token.cond.notify_one();
-
-                let mut skipped = Vec::new();
-                while let Some(sw) = inner.pop_active_send_waiter() {
-                    if let Some(ref sw_tok) = sw.token {
-                        if Arc::ptr_eq(sw_tok, token) {
-                            skipped.push(sw);
-                            continue;
-                        }
-                    }
-                    let s_val = sw.val.clone();
-                    if sw.wake() {
-                        inner.queue.push_back(s_val);
-                        break;
-                    }
-                }
-                for s in skipped.into_iter().rev() {
-                    inner.send_waiters.push_front(s);
-                }
-                self.not_full.notify_one();
-                return Some(val);
+        if inner.capacity != Some(0)
+            && let Some(val) = inner.queue.pop_front()
+        {
+            let mut guard = token.state.lock().unwrap();
+            if guard.is_some() {
+                // Token already claimed elsewhere, put back
+                inner.queue.push_front(val);
+                return None;
             }
+            *guard = Some(SelectWinner {
+                case_idx,
+                value: Some(val.clone()),
+            });
+            drop(guard);
+            token.cond.notify_one();
+
+            let mut skipped = Vec::new();
+            while let Some(sw) = inner.pop_active_send_waiter() {
+                if let Some(ref sw_tok) = sw.token
+                    && Arc::ptr_eq(sw_tok, token)
+                {
+                    skipped.push(sw);
+                    continue;
+                }
+                let s_val = sw.val.clone();
+                if sw.wake() {
+                    inner.queue.push_back(s_val);
+                    break;
+                }
+            }
+            for s in skipped.into_iter().rev() {
+                inner.send_waiters.push_front(s);
+            }
+            self.not_full.notify_one();
+            return Some(val);
         }
 
         // 2. Waiting sender handover
         let mut skipped = Vec::new();
         while let Some(sw) = inner.pop_active_send_waiter() {
-            if let Some(ref sw_tok) = sw.token {
-                if Arc::ptr_eq(sw_tok, token) {
-                    skipped.push(sw);
-                    continue;
-                }
+            if let Some(ref sw_tok) = sw.token
+                && Arc::ptr_eq(sw_tok, token)
+            {
+                skipped.push(sw);
+                continue;
             }
             match try_rendezvous_recv(token, case_idx, &sw) {
                 RendezvousResult::Success(val) => {
@@ -775,25 +785,25 @@ impl Channel {
             return Err(RuntimeError::new("Cannot send on a closed channel".into()).at(span));
         }
 
-        if let Some(ref expected) = inner.elem_type {
-            if !check_value_type(&val, expected) {
-                return Err(RuntimeError::new(format!(
-                    "Type error: channel expects element type {}, but got {}",
-                    expected,
-                    val.type_name()
-                ))
-                .at(span));
-            }
+        if let Some(ref expected) = inner.elem_type
+            && !check_value_type(&val, expected)
+        {
+            return Err(RuntimeError::new(format!(
+                "Type error: channel expects element type {}, but got {}",
+                expected,
+                val.type_name()
+            ))
+            .at(span));
         }
 
         // 1. Direct handover to waiting receiver
         let mut skipped = Vec::new();
         while let Some(rw) = inner.pop_active_recv_waiter() {
-            if let Some(ref rw_tok) = rw.token {
-                if Arc::ptr_eq(rw_tok, token) {
-                    skipped.push(rw);
-                    continue;
-                }
+            if let Some(ref rw_tok) = rw.token
+                && Arc::ptr_eq(rw_tok, token)
+            {
+                skipped.push(rw);
+                continue;
             }
             match try_rendezvous_send(token, case_idx, val.clone(), &rw) {
                 RendezvousResult::Success(_) => {
@@ -867,11 +877,11 @@ impl Channel {
         if inner.capacity == Some(0) {
             let mut skipped = Vec::new();
             while let Some(sw) = inner.pop_active_send_waiter() {
-                if let Some(ref sw_tok) = sw.token {
-                    if Arc::ptr_eq(sw_tok, &token) {
-                        skipped.push(sw);
-                        continue;
-                    }
+                if let Some(ref sw_tok) = sw.token
+                    && Arc::ptr_eq(sw_tok, &token)
+                {
+                    skipped.push(sw);
+                    continue;
                 }
                 match try_rendezvous_recv(&token, case_idx, &sw) {
                     RendezvousResult::Success(_) => {
@@ -909,11 +919,11 @@ impl Channel {
 
                     let mut skipped = Vec::new();
                     while let Some(sw) = inner.pop_active_send_waiter() {
-                        if let Some(ref sw_tok) = sw.token {
-                            if Arc::ptr_eq(sw_tok, &token) {
-                                skipped.push(sw);
-                                continue;
-                            }
+                        if let Some(ref sw_tok) = sw.token
+                            && Arc::ptr_eq(sw_tok, &token)
+                        {
+                            skipped.push(sw);
+                            continue;
                         }
                         let s_val = sw.val.clone();
                         if sw.wake() {
@@ -935,11 +945,11 @@ impl Channel {
             // Queue empty, check if sender is waiting
             let mut skipped = Vec::new();
             while let Some(sw) = inner.pop_active_send_waiter() {
-                if let Some(ref sw_tok) = sw.token {
-                    if Arc::ptr_eq(sw_tok, &token) {
-                        skipped.push(sw);
-                        continue;
-                    }
+                if let Some(ref sw_tok) = sw.token
+                    && Arc::ptr_eq(sw_tok, &token)
+                {
+                    skipped.push(sw);
+                    continue;
                 }
                 match try_rendezvous_recv(&token, case_idx, &sw) {
                     RendezvousResult::Success(_) => {
@@ -988,15 +998,15 @@ impl Channel {
         let mut inner = self.inner.lock().unwrap();
 
         // 1. Type validation
-        if let Some(ref expected) = inner.elem_type {
-            if !check_value_type(&val, expected) {
-                return Err(RuntimeError::new(format!(
-                    "Type error: channel expects element type {}, but got {}",
-                    expected,
-                    val.type_name()
-                ))
-                .at(span));
-            }
+        if let Some(ref expected) = inner.elem_type
+            && !check_value_type(&val, expected)
+        {
+            return Err(RuntimeError::new(format!(
+                "Type error: channel expects element type {}, but got {}",
+                expected,
+                val.type_name()
+            ))
+            .at(span));
         }
 
         // 2. Closed channel: cannot send on closed channel!
@@ -1008,11 +1018,11 @@ impl Channel {
         if inner.capacity == Some(0) {
             let mut skipped = Vec::new();
             while let Some(rw) = inner.pop_active_recv_waiter() {
-                if let Some(ref rw_tok) = rw.token {
-                    if Arc::ptr_eq(rw_tok, &token) {
-                        skipped.push(rw);
-                        continue;
-                    }
+                if let Some(ref rw_tok) = rw.token
+                    && Arc::ptr_eq(rw_tok, &token)
+                {
+                    skipped.push(rw);
+                    continue;
                 }
                 match try_rendezvous_send(&token, case_idx, val.clone(), &rw) {
                     RendezvousResult::Success(_) => {
@@ -1046,11 +1056,11 @@ impl Channel {
             // First check if receiver is waiting
             let mut skipped = Vec::new();
             while let Some(rw) = inner.pop_active_recv_waiter() {
-                if let Some(ref rw_tok) = rw.token {
-                    if Arc::ptr_eq(rw_tok, &token) {
-                        skipped.push(rw);
-                        continue;
-                    }
+                if let Some(ref rw_tok) = rw.token
+                    && Arc::ptr_eq(rw_tok, &token)
+                {
+                    skipped.push(rw);
+                    continue;
                 }
                 match try_rendezvous_send(&token, case_idx, val.clone(), &rw) {
                     RendezvousResult::Success(_) => {

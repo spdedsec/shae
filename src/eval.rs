@@ -315,9 +315,7 @@ impl Evaluator {
         };
 
         if file_bytes.starts_with(crate::chunk::BYTECODE_MAGIC)
-            || resolved_path
-                .extension()
-                .map_or(false, |ext| ext == "shaec")
+            || resolved_path.extension().is_some_and(|ext| ext == "shaec")
         {
             let chunk = match crate::chunk::Chunk::from_bytes(&file_bytes) {
                 Ok(c) => c,
@@ -623,14 +621,17 @@ impl Evaluator {
             StmtKind::Break => Ok(Signal::Break),
             StmtKind::Continue => Ok(Signal::Continue),
             StmtKind::ChanSend { channel, value } => {
-                let ch_val = self.eval_expr(channel, env).map_err(|e| e.or_at(stmt.span))?;
+                let ch_val = self
+                    .eval_expr(channel, env)
+                    .map_err(|e| e.or_at(stmt.span))?;
                 let val = self.eval_expr(value, env).map_err(|e| e.or_at(stmt.span))?;
                 self.do_chan_send(ch_val, val, stmt.span)?;
                 Ok(Signal::None)
             }
-            StmtKind::Select { cases, default_body } => {
-                self.eval_select(cases, default_body, stmt.span, env)
-            }
+            StmtKind::Select {
+                cases,
+                default_body,
+            } => self.eval_select(cases, default_body, stmt.span, env),
             StmtKind::Use { imports, path } => {
                 let mod_val = self.load_module(path, stmt.span)?;
                 match mod_val {
@@ -667,21 +668,33 @@ impl Evaluator {
         }
     }
 
-
-    pub fn resolve_channel(&self, val: Value, span: Span) -> Result<std::sync::Arc<crate::channel::Channel>, RuntimeError> {
+    pub fn resolve_channel(
+        &self,
+        val: Value,
+        span: Span,
+    ) -> Result<std::sync::Arc<crate::channel::Channel>, RuntimeError> {
         match val {
             Value::Channel(ch) => Ok(ch),
             Value::Map(ref m) => {
                 let guard = m.read().unwrap();
-                if let Some(Value::Channel(ch)) = guard.get("channel").or_else(|| guard.get("_event_channel")) {
+                if let Some(Value::Channel(ch)) =
+                    guard.get("channel").or_else(|| guard.get("_event_channel"))
+                {
                     Ok(ch.clone())
-                } else if let Some(Value::Int(id)) = guard.get("_ws_conn_id").or_else(|| guard.get("id")) {
+                } else if let Some(Value::Int(id)) =
+                    guard.get("_ws_conn_id").or_else(|| guard.get("id"))
+                {
                     crate::ws::ws_get_or_create_channel(*id as u64).map_err(|e| e.at(span))
                 } else {
-                    Err(RuntimeError::new("Expected channel or WebSocket connection".into()).at(span))
+                    Err(
+                        RuntimeError::new("Expected channel or WebSocket connection".into())
+                            .at(span),
+                    )
                 }
             }
-            other => Err(RuntimeError::new(format!("Expected channel, got {}", other.type_name())).at(span)),
+            other => Err(
+                RuntimeError::new(format!("Expected channel, got {}", other.type_name())).at(span),
+            ),
         }
     }
 
@@ -714,19 +727,32 @@ impl Evaluator {
                     let ch_val = self.eval_expr(channel, env)?;
                     let ch = self.resolve_channel(ch_val, span)?;
                     let val = self.eval_expr(value, env)?;
-                    ops.push(crate::channel::SelectOp::Send { channel: ch, value: val });
+                    ops.push(crate::channel::SelectOp::Send {
+                        channel: ch,
+                        value: val,
+                    });
                 }
             }
         }
 
         match crate::channel::select_run(&ops, default_body.is_some(), span)? {
-            crate::channel::SelectOutcome::Success { case_idx, received_value } => {
+            crate::channel::SelectOutcome::Success {
+                case_idx,
+                received_value,
+            } => {
                 let case = &cases[case_idx];
                 let case_env = std::sync::Arc::new(std::sync::RwLock::new(
                     crate::env::Environment::new_with_parent(env.clone()),
                 ));
-                if let crate::ast::SelectCase::Recv { binding: Some(name), .. } = case {
-                    case_env.write().unwrap().define(name.clone(), received_value.unwrap_or(Value::Null));
+                if let crate::ast::SelectCase::Recv {
+                    binding: Some(name),
+                    ..
+                } = case
+                {
+                    case_env
+                        .write()
+                        .unwrap()
+                        .define(name.clone(), received_value.unwrap_or(Value::Null));
                 }
                 match case {
                     crate::ast::SelectCase::Recv { body, .. } => self.eval_block(body, &case_env),
@@ -1108,10 +1134,10 @@ impl Evaluator {
                 }
                 if *op == BinaryOp::Coalesce {
                     let left_val = self.eval_chain(left, env, true)?;
-                    if let Some(v) = left_val {
-                        if !matches!(v, Value::Null) {
-                            return Ok(v);
-                        }
+                    if let Some(v) = left_val
+                        && !matches!(v, Value::Null)
+                    {
+                        return Ok(v);
                     }
                     return self.eval_expr(right, env);
                 }
@@ -1397,7 +1423,11 @@ impl Evaluator {
                     is_async: *is_async,
                 })
             }
-            Expr::ChanSend { channel, value, span } => {
+            Expr::ChanSend {
+                channel,
+                value,
+                span,
+            } => {
                 let ch_val = self.eval_expr(channel, env).map_err(|e| e.or_at(*span))?;
                 let val = self.eval_expr(value, env).map_err(|e| e.or_at(*span))?;
                 self.do_chan_send(ch_val, val, *span)?;
@@ -1407,13 +1437,15 @@ impl Evaluator {
                 let ch_val = self.eval_expr(channel, env).map_err(|e| e.or_at(*span))?;
                 self.do_chan_recv(ch_val, *span)
             }
-            Expr::Select { cases, default_body, span } => {
-                match self.eval_select(cases, default_body, *span, env)? {
-                    Signal::Value(v) => Ok(v),
-                    Signal::Return(v) => Ok(v),
-                    _ => Ok(Value::Null),
-                }
-            }
+            Expr::Select {
+                cases,
+                default_body,
+                span,
+            } => match self.eval_select(cases, default_body, *span, env)? {
+                Signal::Value(v) => Ok(v),
+                Signal::Return(v) => Ok(v),
+                _ => Ok(Value::Null),
+            },
             Expr::Await { expr, span } => {
                 let val = self.eval_expr(expr, env).map_err(|e| e.or_at(*span))?;
                 match val {
@@ -1519,7 +1551,9 @@ impl Evaluator {
                                         | "ping"
                                         | "close"
                                         | "is_open"
-                                        | "isOpen" | "channel" | "events"
+                                        | "isOpen"
+                                        | "channel"
+                                        | "events"
                                 ))
                             || (map.contains_key("_ws_server_id")
                                 && matches!(
@@ -1615,11 +1649,23 @@ impl Evaluator {
                             || (map.contains_key("_vdom_computed_id")
                                 && matches!(property.as_str(), "get"))
                             || (map.contains_key("_vdom_effect_id")
-                                && matches!(property.as_str(), "dispose" | "stop" | "run_count" | "runCount"))
+                                && matches!(
+                                    property.as_str(),
+                                    "dispose" | "stop" | "run_count" | "runCount"
+                                ))
                             || (map.contains_key("_vdom_app_id")
                                 && matches!(
                                     property.as_str(),
-                                    "tree" | "html" | "patches" | "render" | "update" | "dispatch" | "render_count" | "renderCount" | "unmount" | "close"
+                                    "tree"
+                                        | "html"
+                                        | "patches"
+                                        | "render"
+                                        | "update"
+                                        | "dispatch"
+                                        | "render_count"
+                                        | "renderCount"
+                                        | "unmount"
+                                        | "close"
                                 ))
                             || (map.contains_key("_ssr_template_id")
                                 && matches!(property.as_str(), "render"))
@@ -3330,7 +3376,9 @@ impl Evaluator {
                             Ok(Value::Null)
                         }
                     }
-                    (Value::Map(m), method) if m.read().unwrap().contains_key("_http_server_id") => {
+                    (Value::Map(m), method)
+                        if m.read().unwrap().contains_key("_http_server_id") =>
+                    {
                         crate::web_http::eval_http_server_method(self, &m, method, args, span)
                     }
                     (Value::Map(m), method) if m.read().unwrap().contains_key("_http_pool_id") => {
@@ -3345,19 +3393,27 @@ impl Evaluator {
                     (Value::Map(m), method) if m.read().unwrap().contains_key("_h3_client_id") => {
                         crate::web_http::eval_h3_client_method(self, &m, method, args, span)
                     }
-                    (Value::Map(m), method) if m.read().unwrap().contains_key("_vdom_signal_id") => {
+                    (Value::Map(m), method)
+                        if m.read().unwrap().contains_key("_vdom_signal_id") =>
+                    {
                         crate::web_vdom::eval_vdom_signal_method(self, &m, method, args, span)
                     }
-                    (Value::Map(m), method) if m.read().unwrap().contains_key("_vdom_computed_id") => {
+                    (Value::Map(m), method)
+                        if m.read().unwrap().contains_key("_vdom_computed_id") =>
+                    {
                         crate::web_vdom::eval_vdom_computed_method(self, &m, method, args, span)
                     }
-                    (Value::Map(m), method) if m.read().unwrap().contains_key("_vdom_effect_id") => {
+                    (Value::Map(m), method)
+                        if m.read().unwrap().contains_key("_vdom_effect_id") =>
+                    {
                         crate::web_vdom::eval_vdom_effect_method(self, &m, method, args, span)
                     }
                     (Value::Map(m), method) if m.read().unwrap().contains_key("_vdom_app_id") => {
                         crate::web_vdom::eval_vdom_app_method(self, &m, method, args, span)
                     }
-                    (Value::Map(m), method) if m.read().unwrap().contains_key("_ssr_template_id") => {
+                    (Value::Map(m), method)
+                        if m.read().unwrap().contains_key("_ssr_template_id") =>
+                    {
                         crate::web_ssr::eval_ssr_template_method(self, &m, method, args, span)
                     }
                     (Value::Map(m), "keys") => {
@@ -3530,7 +3586,7 @@ impl Evaluator {
                             Vec::new()
                         };
                         let set: indexmap::IndexSet<Value> =
-                            items_a.into_iter().chain(items_b.into_iter()).collect();
+                            items_a.into_iter().chain(items_b).collect();
                         let res: Vec<Value> = set.into_iter().collect();
                         Ok(crate::stdlib::make_set_instance(res))
                     }
@@ -4649,12 +4705,12 @@ impl Evaluator {
                             Ok(Value::Bool(sup.is_alive()))
                         }
                     }
-                    (Value::ByteBuffer(b), _) => eval_buffer_bound_method(&b, &method, args, span),
+                    (Value::ByteBuffer(b), _) => eval_buffer_bound_method(&b, method, args, span),
                     (Value::AtomicInt(a), _) => {
-                        crate::sync::eval_atomic_int_bound_method(&a, &method, args, span)
+                        crate::sync::eval_atomic_int_bound_method(&a, method, args, span)
                     }
                     (Value::AtomicBool(b), _) => {
-                        crate::sync::eval_atomic_bool_bound_method(&b, &method, args, span)
+                        crate::sync::eval_atomic_bool_bound_method(&b, method, args, span)
                     }
                     _ => Err(RuntimeError::new(format!("Method {} not found", method)).at(span)),
                 }
@@ -4774,10 +4830,9 @@ impl Evaluator {
                         }
                         let mut bindings = Vec::new();
                         for (f_pat, v) in fields.iter().zip(values.iter()) {
-                            if let Some(sub) = self.match_pattern(f_pat, v) {
+                            {
+                                let sub = self.match_pattern(f_pat, v)?;
                                 bindings.extend(sub);
-                            } else {
-                                return None;
                             }
                         }
                         return Some(bindings);
@@ -4901,6 +4956,12 @@ impl Evaluator {
                 }
             }
         }
+    }
+}
+
+impl Default for Evaluator {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

@@ -26,7 +26,9 @@ fn generate_tls_credentials() -> (String, String) {
 }
 
 /// Helper to generate a CA and two signed certificates for mTLS testing.
-fn generate_mtls_pki() -> (String, (String, String), (String, String), (String, String)) {
+type CertKeyPair = (String, String);
+
+fn generate_mtls_pki() -> (String, CertKeyPair, CertKeyPair, CertKeyPair) {
     // 1. Root CA
     let ca_key = KeyPair::generate().expect("Failed to generate CA key");
     let mut ca_params = CertificateParams::default();

@@ -18,6 +18,7 @@ pub struct SendWindow(pub Window);
 unsafe impl Send for SendWindow {}
 unsafe impl Sync for SendWindow {}
 
+#[allow(clippy::large_enum_variant)]
 pub enum WindowBackend {
     Real(SendWindow),
     Headless { open: bool, ticks: usize },
@@ -214,21 +215,37 @@ fn gui_window(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value
     let width = to_usize(&args[1]).unwrap_or(640);
     let height = to_usize(&args[2]).unwrap_or(480);
 
-    let mut options = WindowOptions::default();
-    options.scale = Scale::X1;
-    options.resize = false;
+    let is_headless_env = std::env::var("SHAE_HEADLESS")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+        || std::env::var("CI")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
 
-    // Attempt to open real desktop window; fallback to headless if in CI/SSH without display
-    let backend = match Window::new(&title, width, height, options) {
-        Ok(win) => WindowBackend::Real(SendWindow(win)),
-        Err(e) => {
-            eprintln!(
-                "[Shae GUI] Notice: Could not open native display window ({}). Using virtual headless canvas.",
-                e
-            );
-            WindowBackend::Headless {
-                open: true,
-                ticks: 0,
+    let backend = if is_headless_env {
+        WindowBackend::Headless {
+            open: true,
+            ticks: 0,
+        }
+    } else {
+        let options = WindowOptions {
+            scale: Scale::X1,
+            resize: false,
+            ..WindowOptions::default()
+        };
+
+        // Attempt to open real desktop window; fallback to headless if in CI/SSH without display
+        match Window::new(&title, width, height, options) {
+            Ok(win) => WindowBackend::Real(SendWindow(win)),
+            Err(e) => {
+                eprintln!(
+                    "[Shae GUI] Notice: Could not open native display window ({}). Using virtual headless canvas.",
+                    e
+                );
+                WindowBackend::Headless {
+                    open: true,
+                    ticks: 0,
+                }
             }
         }
     };
@@ -330,11 +347,14 @@ fn gui_pixel(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
     let color = parse_color(&args[3]);
 
     let mut reg = get_registry().lock().unwrap();
-    if let Some(win) = reg.get_mut(&win_id) {
-        if x >= 0 && (x as usize) < win.width && y >= 0 && (y as usize) < win.height {
-            let idx = (y as usize) * win.width + (x as usize);
-            win.buffer[idx] = color;
-        }
+    if let Some(win) = reg.get_mut(&win_id)
+        && x >= 0
+        && (x as usize) < win.width
+        && y >= 0
+        && (y as usize) < win.height
+    {
+        let idx = (y as usize) * win.width + (x as usize);
+        win.buffer[idx] = color;
     }
     Ok(Value::Null)
 }
@@ -665,8 +685,7 @@ fn gui_text(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, 
                 continue;
             }
             let glyph = get_glyph_8x8(ch);
-            for row in 0..8 {
-                let bits = glyph[row];
+            for (row, &bits) in glyph.iter().enumerate() {
                 for col in 0..8 {
                     if (bits & (1 << (7 - col))) != 0 {
                         for sy_i in 0..scale {
@@ -1281,11 +1300,12 @@ fn gui_get_image_pixel(
     let y = to_usize(&args[2]).unwrap_or(0);
 
     let img_reg = get_image_registry().lock().unwrap();
-    if let Some(img) = img_reg.get(&img_id) {
-        if x < img.width && y < img.height {
-            let idx = y * img.width + x;
-            return Ok(Value::Int(img.pixels[idx] as i64));
-        }
+    if let Some(img) = img_reg.get(&img_id)
+        && x < img.width
+        && y < img.height
+    {
+        let idx = y * img.width + x;
+        return Ok(Value::Int(img.pixels[idx] as i64));
     }
     Ok(Value::Int(0))
 }
@@ -1412,10 +1432,10 @@ pub fn should_close_internal() -> bool {
     if !canvas.is_open {
         return true;
     }
-    if let Some(max) = canvas.max_frames {
-        if canvas.frame_counter >= max {
-            return true;
-        }
+    if let Some(max) = canvas.max_frames
+        && canvas.frame_counter >= max
+    {
+        return true;
     }
     false
 }

@@ -113,5 +113,9 @@ assert(abs(aabb_hit.distance - 4.0) < 0.0001, "AABB hit distance should be 4.0")
 "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "math3d quaternion and ray script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "math3d quaternion and ray script failed: {:?}",
+        res.err()
+    );
 }

@@ -12,6 +12,12 @@ use {
 use {
     read, exists, remove
 } from "std:fs"
+use {
+    get
+} from "std:env"
+use {
+    join
+} from "std:path"
 
 print("=== Shae Chunk 28: Self-Hosting LLVM SSA Codegen Test ===")
 
@@ -73,10 +79,22 @@ if not ir.contains("trunc i64") {
 
 print("  ✓ LLVM SSA IR structure and instructions validated")
 
+fn resolve_tmp_dir() {
+    let d1 = get("TMPDIR", "")
+    if d1 != "" { return d1 }
+    let d2 = get("TEMP", "")
+    if d2 != "" { return d2 }
+    let d3 = get("TMP", "")
+    if d3 != "" { return d3 }
+    return "/tmp"
+}
+
+let tmp_dir = resolve_tmp_dir()
+
 // [2] Testing pure-Shae file compilation via compile_to_llvm
 print("\n[2] Testing compile_to_llvm on sample target...")
 let sample_path = "tests/shae/sample_target.shae"
-let out_ll = "/tmp/test_self_llvm_sample.ll"
+let out_ll = join(tmp_dir, "test_self_llvm_sample.ll")
 
 if exists(out_ll) {
     remove(out_ll)
@@ -84,12 +102,14 @@ if exists(out_ll) {
 
 let bytes_written = compile_to_llvm(sample_path, out_ll)
 if bytes_written <= 0 or not exists(out_ll) {
+    if exists(out_ll) { remove(out_ll) }
     print("FAILED: compile_to_llvm failed to write output file!")
     exit(1)
 }
 
 let emitted_ll = read(out_ll)
 if not emitted_ll.contains("@compute") or not emitted_ll.contains("mul i64") {
+    if exists(out_ll) { remove(out_ll) }
     print("FAILED: Emitted LLVM IR content mismatch!")
     exit(1)
 }
@@ -99,7 +119,7 @@ print("  ✓ compile_to_llvm pipeline verified (" + str(bytes_written) + " bytes
 
 // [3] Testing driver dispatch in main compiler
 print("\n[3] Testing driver dispatch for 'llvm' target...")
-let dispatch_out = "/tmp/test_self_llvm_dispatch.ll"
+let dispatch_out = join(tmp_dir, "test_self_llvm_dispatch.ll")
 if exists(dispatch_out) {
     remove(dispatch_out)
 }

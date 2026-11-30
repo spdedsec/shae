@@ -142,6 +142,7 @@ fn generate_waveform_samples(
 ) -> Vec<f32> {
     let num_samples = ((sample_rate as u64 * duration_ms) / 1000) as usize;
     let mut samples = Vec::with_capacity(num_samples);
+    #[allow(clippy::manual_clamp)]
     let freq = freq.max(20.0).min(20000.0);
 
     for i in 0..num_samples {
@@ -247,6 +248,7 @@ fn audio_tone(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value
     } else {
         200
     };
+    #[allow(clippy::manual_clamp)]
     let volume = if args.len() > 3 {
         to_f32(&args[3]).unwrap_or(0.5).max(0.0).min(1.0)
     } else {
@@ -419,6 +421,7 @@ fn audio_set_volume(
 
     expect_args("audio.set_volume", 1, &args, span)?;
     let vol = match to_f32(&args[0]) {
+        #[allow(clippy::manual_clamp)]
         Some(v) => v.max(0.0).min(1.0),
         None => {
             return Err(
@@ -496,6 +499,12 @@ impl AudioEngine {
             log: Vec::new(),
             sample_rate: 44100,
         }
+    }
+}
+
+impl Default for AudioEngine {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

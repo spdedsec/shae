@@ -3,12 +3,23 @@ use shae::run;
 use shae::run_vm;
 use shae::value::Value;
 
-const TEST_FONT_PATH: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+fn test_font_path() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("LiberationSans-Regular.ttf");
+    assert!(
+        path.exists(),
+        "Test font fixture missing at {}",
+        path.display()
+    );
+    path.to_string_lossy().replace('\\', "/")
+}
 
 #[test]
 fn test_font_loading_and_rasterization() {
-    let font_id =
-        load_font_file(TEST_FONT_PATH, 24.0).expect("Loading DejaVuSans.ttf should succeed");
+    let font_id = load_font_file(&test_font_path(), 24.0)
+        .expect("Loading LiberationSans-Regular.ttf should succeed");
 
     let shae_font = get_font(font_id).expect("Font must exist in registry");
     assert_eq!(shae_font.default_size, 24.0);
@@ -29,7 +40,7 @@ fn test_font_loading_and_rasterization() {
 
 #[test]
 fn test_font_measurement() {
-    let font_id = load_font_file(TEST_FONT_PATH, 16.0).unwrap();
+    let font_id = load_font_file(&test_font_path(), 16.0).unwrap();
     let shae_font = get_font(font_id).unwrap();
 
     let (w1, h1) = shae_font.measure_text("Hi", 16.0);
@@ -45,7 +56,7 @@ fn test_font_measurement() {
 
 #[test]
 fn test_font_buffer_rendering_and_alpha_blend() {
-    let font_id = load_font_file(TEST_FONT_PATH, 20.0).unwrap();
+    let font_id = load_font_file(&test_font_path(), 20.0).unwrap();
     let shae_font = get_font(font_id).unwrap();
 
     let width = 120;
@@ -77,7 +88,7 @@ fn test_shae_script_vector_font_measurement_ast() {
         let dims = gui.measure_text_font(font, "Shae Vector Engine")
         [font["id"] > 0, dims[0] > 50, dims[1] > 15]
         "#,
-        TEST_FONT_PATH
+        test_font_path()
     );
 
     let res = run(&script).expect("Script font measurement should succeed");
@@ -101,7 +112,7 @@ fn test_shae_script_vector_font_measurement_vm() {
         let dims_long = gui.measure_text_font(font, "A much longer sentence for layout testing")
         [dims_long[0] > dims_short[0], dims_short[1] > 0]
         "#,
-        TEST_FONT_PATH
+        test_font_path()
     );
 
     let res = run_vm(&script).expect("VM script font measurement should succeed");

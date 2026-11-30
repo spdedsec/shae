@@ -72,7 +72,11 @@ fn test_tensor_matmul_and_dense_layer_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "neural network forward pass script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "neural network forward pass script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -94,5 +98,9 @@ fn test_gpu_compute_buffers_and_dispatch_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "gpu buffer dispatch script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "gpu buffer dispatch script failed: {:?}",
+        res.err()
+    );
 }

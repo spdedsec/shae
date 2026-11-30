@@ -34,14 +34,14 @@ fn test_fifo_multithreaded_producers_stress() {
     let actor = spawn_native(Arc::new(move |msg: Value| {
         if let Value::Array(ref arr) = msg {
             let guard = arr.read().unwrap();
-            if guard.len() == 2 {
-                if let (Value::Int(producer_id), Value::Int(seq)) = (&guard[0], &guard[1]) {
-                    records_clone
-                        .lock()
-                        .unwrap()
-                        .push((*producer_id as usize, *seq as usize));
-                    count_clone.fetch_add(1, Ordering::SeqCst);
-                }
+            if guard.len() == 2
+                && let (Value::Int(producer_id), Value::Int(seq)) = (&guard[0], &guard[1])
+            {
+                records_clone
+                    .lock()
+                    .unwrap()
+                    .push((*producer_id as usize, *seq as usize));
+                count_clone.fetch_add(1, Ordering::SeqCst);
             }
         }
     }));

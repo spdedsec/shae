@@ -588,10 +588,10 @@ impl<'a> FunctionCompiler<'a> {
                             break;
                         }
                     }
-                    if found.is_none() {
-                        if let Some(ty) = self.globals.get(name) {
-                            found = Some((ty.clone(), format!("@{}", name), true));
-                        }
+                    if found.is_none()
+                        && let Some(ty) = self.globals.get(name)
+                    {
+                        found = Some((ty.clone(), format!("@{}", name), true));
                     }
 
                     if let Some((ty, slot, _is_global)) = found {
@@ -1714,16 +1714,16 @@ impl<'a> FunctionCompiler<'a> {
         }
 
         // If last block is not terminated, emit default return
-        if let Some(last_block) = self.blocks.last() {
-            if !last_block.terminated {
-                match self.return_type {
-                    LlvmType::I64 => out.push_str("  ret i64 0\n"),
-                    LlvmType::Double => out.push_str("  ret double 0.0\n"),
-                    LlvmType::I1 => out.push_str("  ret i1 false\n"),
-                    LlvmType::I8Ptr => out.push_str("  ret i8* null\n"),
-                    LlvmType::I32 => out.push_str("  ret i32 0\n"),
-                    LlvmType::Void => out.push_str("  ret void\n"),
-                }
+        if let Some(last_block) = self.blocks.last()
+            && !last_block.terminated
+        {
+            match self.return_type {
+                LlvmType::I64 => out.push_str("  ret i64 0\n"),
+                LlvmType::Double => out.push_str("  ret double 0.0\n"),
+                LlvmType::I1 => out.push_str("  ret i1 false\n"),
+                LlvmType::I8Ptr => out.push_str("  ret i8* null\n"),
+                LlvmType::I32 => out.push_str("  ret i32 0\n"),
+                LlvmType::Void => out.push_str("  ret void\n"),
             }
         }
 
@@ -1751,10 +1751,10 @@ impl<'a> FunctionCompiler<'a> {
             }
         }
 
-        if let Some(last_block) = self.blocks.last() {
-            if !last_block.terminated {
-                out.push_str("  ret i32 0\n");
-            }
+        if let Some(last_block) = self.blocks.last()
+            && !last_block.terminated
+        {
+            out.push_str("  ret i32 0\n");
         }
 
         out.push_str("}\n");

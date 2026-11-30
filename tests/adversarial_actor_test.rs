@@ -486,7 +486,7 @@ fn test_concurrent_registry_operations() {
             let mut local_registered = Vec::new();
             for i in 0..iterations_per_thread {
                 let name = format!("adv_reg_th_{}_{}", thread_idx, i);
-                let actor = ActorRef::spawn_fn(|msg| Ok(msg));
+                let actor = ActorRef::spawn_fn(Ok);
 
                 // Test register
                 let reg_res = ActorRegistry::register(&name, Arc::clone(&actor));

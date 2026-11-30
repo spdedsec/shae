@@ -18,7 +18,11 @@ fn test_spatial_audio_panning_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "spatial audio panning script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "spatial audio panning script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -40,7 +44,11 @@ fn test_spatial_audio_distance_attenuation_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "spatial audio distance attenuation script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "spatial audio distance attenuation script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -73,5 +81,9 @@ fn test_spatial_audio_stereo_tone_synthesis_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "spatial tone synthesis script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "spatial tone synthesis script failed: {:?}",
+        res.err()
+    );
 }

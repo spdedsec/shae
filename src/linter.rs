@@ -372,10 +372,18 @@ impl Linter {
                     self.declare_var(name, stmt.span, false);
                 }
             }
-            StmtKind::Select { cases, default_body } => {
+            StmtKind::Select {
+                cases,
+                default_body,
+            } => {
                 for case in cases {
                     match case {
-                        crate::ast::SelectCase::Recv { binding, channel, body, span } => {
+                        crate::ast::SelectCase::Recv {
+                            binding,
+                            channel,
+                            body,
+                            span,
+                        } => {
                             self.lint_expr(channel);
                             self.push_scope();
                             if let Some(b) = binding {
@@ -386,7 +394,12 @@ impl Linter {
                             }
                             self.pop_scope();
                         }
-                        crate::ast::SelectCase::Send { channel, value, body, .. } => {
+                        crate::ast::SelectCase::Send {
+                            channel,
+                            value,
+                            body,
+                            ..
+                        } => {
                             self.lint_expr(channel);
                             self.lint_expr(value);
                             self.push_scope();
@@ -480,20 +493,20 @@ impl Linter {
                         "push" | "write" | "serve" => Some(2),
                         _ => None,
                     };
-                    if let Some(expected) = expected_arity {
-                        if args.len() != expected {
-                            self.diagnostics.push(Diagnostic {
-                                severity: DiagnosticSeverity::Error,
-                                message: format!(
-                                    "Built-in '{}' expects {} argument(s), but got {}",
-                                    name,
-                                    expected,
-                                    args.len()
-                                ),
-                                hint: None,
-                                span: *span,
-                            });
-                        }
+                    if let Some(expected) = expected_arity
+                        && args.len() != expected
+                    {
+                        self.diagnostics.push(Diagnostic {
+                            severity: DiagnosticSeverity::Error,
+                            message: format!(
+                                "Built-in '{}' expects {} argument(s), but got {}",
+                                name,
+                                expected,
+                                args.len()
+                            ),
+                            hint: None,
+                            span: *span,
+                        });
                     }
                 }
             }
@@ -562,10 +575,19 @@ impl Linter {
             Expr::ChanRecv { channel, .. } => {
                 self.lint_expr(channel);
             }
-            Expr::Select { cases, default_body, .. } => {
+            Expr::Select {
+                cases,
+                default_body,
+                ..
+            } => {
                 for case in cases {
                     match case {
-                        crate::ast::SelectCase::Recv { binding, channel, body, span } => {
+                        crate::ast::SelectCase::Recv {
+                            binding,
+                            channel,
+                            body,
+                            span,
+                        } => {
                             self.lint_expr(channel);
                             self.push_scope();
                             if let Some(b) = binding {
@@ -576,7 +598,12 @@ impl Linter {
                             }
                             self.pop_scope();
                         }
-                        crate::ast::SelectCase::Send { channel, value, body, .. } => {
+                        crate::ast::SelectCase::Send {
+                            channel,
+                            value,
+                            body,
+                            ..
+                        } => {
                             self.lint_expr(channel);
                             self.lint_expr(value);
                             self.push_scope();
@@ -641,6 +668,12 @@ impl Linter {
                 }
             }
         }
+    }
+}
+
+impl Default for Linter {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

@@ -22,8 +22,13 @@ elif [ -d "$HOME/.cargo/bin" ]; then
 fi
 
 echo "--> Building Shae release binary..."
+TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
 cargo build --release --manifest-path "$REPO_ROOT/Cargo.toml"
-BIN="$REPO_ROOT/target/release/shae"
+BIN="$TARGET_DIR/release/shae"
+if [ ! -x "$BIN" ]; then
+    echo "ERROR: Expected release binary at $BIN" >&2
+    exit 1
+fi
 
 echo "--> Generating multi-module test application in $WORK_DIR..."
 

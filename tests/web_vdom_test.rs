@@ -39,7 +39,11 @@ fn test_vdom_elements_diff_and_patch_dual_engine() {
     "#;
 
     let r_ast = run(script);
-    assert!(r_ast.is_ok(), "AST evaluator VDOM test failed: {:?}", r_ast.err());
+    assert!(
+        r_ast.is_ok(),
+        "AST evaluator VDOM test failed: {:?}",
+        r_ast.err()
+    );
 
     let r_vm = run_vm(script);
     assert!(r_vm.is_ok(), "VM VDOM test failed: {:?}", r_vm.err());
@@ -92,7 +96,11 @@ fn test_vdom_signals_computed_effects_and_batch_dual_engine() {
     "#;
 
     let r_ast = run(script);
-    assert!(r_ast.is_ok(), "AST evaluator signals test failed: {:?}", r_ast.err());
+    assert!(
+        r_ast.is_ok(),
+        "AST evaluator signals test failed: {:?}",
+        r_ast.err()
+    );
 
     let r_vm = run_vm(script);
     assert!(r_vm.is_ok(), "VM signals test failed: {:?}", r_vm.err());
@@ -145,7 +153,11 @@ fn test_vdom_mount_and_event_dispatch_dual_engine() {
     "#;
 
     let r_ast = run(script);
-    assert!(r_ast.is_ok(), "AST evaluator mount test failed: {:?}", r_ast.err());
+    assert!(
+        r_ast.is_ok(),
+        "AST evaluator mount test failed: {:?}",
+        r_ast.err()
+    );
 
     let r_vm = run_vm(script);
     assert!(r_vm.is_ok(), "VM mount test failed: {:?}", r_vm.err());
@@ -184,8 +196,16 @@ fn test_vdom_dynamic_branch_cleanup_and_attr_sanitization() {
     "#;
 
     let r_ast = run(script);
-    assert!(r_ast.is_ok(), "AST dynamic branch test failed: {:?}", r_ast.err());
+    assert!(
+        r_ast.is_ok(),
+        "AST dynamic branch test failed: {:?}",
+        r_ast.err()
+    );
 
     let r_vm = run_vm(script);
-    assert!(r_vm.is_ok(), "VM dynamic branch test failed: {:?}", r_vm.err());
+    assert!(
+        r_vm.is_ok(),
+        "VM dynamic branch test failed: {:?}",
+        r_vm.err()
+    );
 }

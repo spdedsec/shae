@@ -1069,7 +1069,7 @@ fn handle_ide_client(
             let target_param = query.split('&').find_map(|pair| {
                 let mut kv = pair.split('=');
                 if kv.next() == Some("path") {
-                    kv.next().map(|v| percent_decode(v))
+                    kv.next().map(percent_decode)
                 } else {
                     None
                 }

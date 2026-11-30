@@ -2,7 +2,36 @@ use shae::llvm::LlvmCompiler;
 use shae::run_file;
 use shae::run_file_vm;
 use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(suffix: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "shae_llvm_test_{}_{}_{}",
+            suffix,
+            std::process::id(),
+            fastrand::u64(..)
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("Failed to create temp directory");
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn can_run_native_llvm() -> bool {
+    cfg!(all(target_os = "linux", target_arch = "x86_64")) && has_clang()
+}
 
 fn run_with_large_stack<F: FnOnce() + Send + 'static>(f: F) {
     let handle = std::thread::Builder::new()
@@ -132,8 +161,8 @@ let s = sum_to_n(10)
 
 #[test]
 fn test_llvm_native_compilation_and_execution() {
-    if !has_clang() {
-        eprintln!("clang not available, skipping native execution test");
+    if !can_run_native_llvm() {
+        eprintln!("native x86_64-linux clang not available, skipping native execution test");
         return;
     }
 
@@ -161,29 +190,32 @@ println("Factorial 6: ", f)
 println("Fibonacci 10: ", fib_val)
 "#;
 
-    let temp_ll = "/tmp/test_llvm_run.ll";
-    let temp_bin = "/tmp/test_llvm_run_bin";
+    let temp = TempDir::new("run");
+    let temp_ll = temp.path.join("test_llvm_run.ll");
+    let temp_bin = temp.path.join("test_llvm_run_bin");
 
     let mut compiler = LlvmCompiler::new();
     compiler
-        .compile_and_link(source, temp_ll, temp_bin, 2)
+        .compile_and_link(
+            source,
+            temp_ll.to_str().unwrap(),
+            temp_bin.to_str().unwrap(),
+            2,
+        )
         .expect("Compilation with clang failed");
 
-    let output = Command::new(temp_bin)
+    let output = Command::new(&temp_bin)
         .output()
         .expect("Failed to execute native binary");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(stdout.trim(), "Factorial 6: 720\nFibonacci 10: 55");
-
-    let _ = fs::remove_file(temp_ll);
-    let _ = fs::remove_file(temp_bin);
 }
 
 #[test]
 fn test_llvm_floats_and_string_literals() {
-    if !has_clang() {
-        eprintln!("clang not available, skipping native float test");
+    if !can_run_native_llvm() {
+        eprintln!("native x86_64-linux clang not available, skipping native float test");
         return;
     }
 
@@ -196,67 +228,78 @@ let area = pi * radius * radius
 println("Area: ", area)
 "#;
 
-    let temp_ll = "/tmp/test_llvm_floats.ll";
-    let temp_bin = "/tmp/test_llvm_floats_bin";
+    let temp = TempDir::new("floats");
+    let temp_ll = temp.path.join("test_llvm_floats.ll");
+    let temp_bin = temp.path.join("test_llvm_floats_bin");
 
     let mut compiler = LlvmCompiler::new();
     compiler
-        .compile_and_link(source, temp_ll, temp_bin, 2)
+        .compile_and_link(
+            source,
+            temp_ll.to_str().unwrap(),
+            temp_bin.to_str().unwrap(),
+            2,
+        )
         .expect("Compilation with clang failed");
 
-    let output = Command::new(temp_bin)
+    let output = Command::new(&temp_bin)
         .output()
         .expect("Failed to execute native binary");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Hello Native LLVM!"));
     assert!(stdout.contains("Area: 12.566360") || stdout.contains("Area: 12.56636"));
-
-    let _ = fs::remove_file(temp_ll);
-    let _ = fs::remove_file(temp_bin);
 }
 
 #[test]
 fn test_llvm_native_exit_code_and_user_main() {
-    if !has_clang() {
-        eprintln!("clang not available, skipping native exit code test");
+    if !can_run_native_llvm() {
+        eprintln!("native x86_64-linux clang not available, skipping native exit code test");
         return;
     }
 
+    let temp = TempDir::new("exit_code");
+
     // Test exit(42)
     let src_exit = "exit(42)";
-    let temp_ll1 = "/tmp/test_llvm_exit.ll";
-    let temp_bin1 = "/tmp/test_llvm_exit_bin";
+    let temp_ll1 = temp.path.join("test_llvm_exit.ll");
+    let temp_bin1 = temp.path.join("test_llvm_exit_bin");
     let mut compiler = LlvmCompiler::new();
     compiler
-        .compile_and_link(src_exit, temp_ll1, temp_bin1, 2)
+        .compile_and_link(
+            src_exit,
+            temp_ll1.to_str().unwrap(),
+            temp_bin1.to_str().unwrap(),
+            2,
+        )
         .expect("Compilation with clang failed");
-    let out1 = Command::new(temp_bin1)
+    let out1 = Command::new(&temp_bin1)
         .output()
         .expect("Failed to execute native binary");
     assert_eq!(out1.status.code(), Some(42));
-    let _ = fs::remove_file(temp_ll1);
-    let _ = fs::remove_file(temp_bin1);
 
     // Test fn main() { return 77 }
     let src_main = "fn main() { return 77 }";
-    let temp_ll2 = "/tmp/test_llvm_user_main.ll";
-    let temp_bin2 = "/tmp/test_llvm_user_main_bin";
+    let temp_ll2 = temp.path.join("test_llvm_user_main.ll");
+    let temp_bin2 = temp.path.join("test_llvm_user_main_bin");
     compiler
-        .compile_and_link(src_main, temp_ll2, temp_bin2, 2)
+        .compile_and_link(
+            src_main,
+            temp_ll2.to_str().unwrap(),
+            temp_bin2.to_str().unwrap(),
+            2,
+        )
         .expect("Compilation with clang failed");
-    let out2 = Command::new(temp_bin2)
+    let out2 = Command::new(&temp_bin2)
         .output()
         .expect("Failed to execute native binary");
     assert_eq!(out2.status.code(), Some(77));
-    let _ = fs::remove_file(temp_ll2);
-    let _ = fs::remove_file(temp_bin2);
 }
 
 #[test]
 fn test_llvm_string_operations() {
-    if !has_clang() {
-        eprintln!("clang not available, skipping string operations test");
+    if !can_run_native_llvm() {
+        eprintln!("native x86_64-linux clang not available, skipping string operations test");
         return;
     }
 
@@ -271,15 +314,21 @@ println(eq1)
 println(eq2)
 "#;
 
-    let temp_ll = "/tmp/test_llvm_str_ops.ll";
-    let temp_bin = "/tmp/test_llvm_str_ops_bin";
+    let temp = TempDir::new("str_ops");
+    let temp_ll = temp.path.join("test_llvm_str_ops.ll");
+    let temp_bin = temp.path.join("test_llvm_str_ops_bin");
 
     let mut compiler = LlvmCompiler::new();
     compiler
-        .compile_and_link(source, temp_ll, temp_bin, 2)
+        .compile_and_link(
+            source,
+            temp_ll.to_str().unwrap(),
+            temp_bin.to_str().unwrap(),
+            2,
+        )
         .expect("Compilation with clang failed");
 
-    let output = Command::new(temp_bin)
+    let output = Command::new(&temp_bin)
         .output()
         .expect("Failed to execute native binary");
 
@@ -287,23 +336,19 @@ println(eq2)
     assert!(stdout.contains("hello world!"));
     assert!(stdout.contains("true"));
     assert!(stdout.contains("false"));
-
-    let _ = fs::remove_file(temp_ll);
-    let _ = fs::remove_file(temp_bin);
 }
 
 #[test]
 fn test_llvm_cli_subcommand() {
-    if !has_clang() {
-        eprintln!("clang not available, skipping CLI test");
-        return;
-    }
+    let temp = TempDir::new("cli");
+    let sample_shae = temp.path.join("sample_target.shae");
+    fs::copy("tests/shae/sample_target.shae", &sample_shae)
+        .expect("Failed to copy sample_target.shae into temp dir");
+    let sample_shae_str = sample_shae.to_str().unwrap();
+    let out_ll = temp.path.join("test_cli_sample.ll");
+    let out_bin = temp.path.join("test_cli_sample_bin");
 
-    let sample_shae = "tests/shae/sample_target.shae";
-    let out_ll = "/tmp/test_cli_sample.ll";
-    let out_bin = "/tmp/test_cli_sample_bin";
-
-    // 0. Test --help
+    // 0. Test --help (all platforms)
     let status_help = Command::new(env!("CARGO_BIN_EXE_shae"))
         .args(["llvm", "--help"])
         .output()
@@ -312,32 +357,38 @@ fn test_llvm_cli_subcommand() {
     let help_txt = String::from_utf8_lossy(&status_help.stdout);
     assert!(help_txt.contains("Usage: shae llvm"));
 
-    // 1. Generate LLVM IR
+    // 1. Generate LLVM IR (all platforms)
     let status_ir = Command::new(env!("CARGO_BIN_EXE_shae"))
-        .args(["llvm", sample_shae, "-o", out_ll])
+        .args(["llvm", sample_shae_str, "-o", out_ll.to_str().unwrap()])
         .status()
         .expect("Failed to execute shae llvm command");
     assert!(status_ir.success());
-    assert!(fs::metadata(out_ll).is_ok());
+    assert!(fs::metadata(&out_ll).is_ok());
+
+    if !can_run_native_llvm() {
+        eprintln!("native x86_64-linux clang not available, skipping CLI native compile/run steps");
+        return;
+    }
 
     // 2. Compile to binary
     let status_compile = Command::new(env!("CARGO_BIN_EXE_shae"))
-        .args(["llvm", sample_shae, "-c", "-o", out_bin])
+        .args([
+            "llvm",
+            sample_shae_str,
+            "-c",
+            "-o",
+            out_bin.to_str().unwrap(),
+        ])
         .status()
         .expect("Failed to execute shae llvm --compile command");
     assert!(status_compile.success());
-    assert!(fs::metadata(out_bin).is_ok());
+    assert!(fs::metadata(&out_bin).is_ok());
 
     // 3. Run directly with --run
     let output_run = Command::new(env!("CARGO_BIN_EXE_shae"))
-        .args(["llvm", sample_shae, "-r"])
+        .args(["llvm", sample_shae_str, "-r"])
         .output()
         .expect("Failed to execute shae llvm --run command");
     // sample_target returns 42
     assert_eq!(output_run.status.code(), Some(42));
-
-    let _ = fs::remove_file(out_ll);
-    let _ = fs::remove_file(out_bin);
-    let _ = fs::remove_file("sample_target.ll");
-    let _ = fs::remove_file("sample_target");
 }

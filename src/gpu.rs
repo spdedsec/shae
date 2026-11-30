@@ -276,7 +276,11 @@ impl Tensor {
     }
 
     pub fn sigmoid(&self) -> Self {
-        let out: Vec<f64> = self.data.iter().map(|&x| 1.0 / (1.0 + (-x).exp())).collect();
+        let out: Vec<f64> = self
+            .data
+            .iter()
+            .map(|&x| 1.0 / (1.0 + (-x).exp()))
+            .collect();
         Self::new(self.shape.clone(), out)
     }
 
@@ -413,7 +417,12 @@ impl Tensor {
                 let len = d.len();
                 Ok(Self::new(vec![len], d))
             }
-            _ => Err(RuntimeError::new(format!("{}: expected Tensor map or array, got {}", fn_name, v.type_name())).at(span)),
+            _ => Err(RuntimeError::new(format!(
+                "{}: expected Tensor map or array, got {}",
+                fn_name,
+                v.type_name()
+            ))
+            .at(span)),
         }
     }
 }
@@ -458,7 +467,10 @@ impl GpuComputeDevice {
     }
 
     pub fn write_buffer(&mut self, id: usize, offset: usize, data: &[f64]) -> Result<(), String> {
-        let buf = self.buffers.get_mut(&id).ok_or_else(|| format!("Buffer {} not found", id))?;
+        let buf = self
+            .buffers
+            .get_mut(&id)
+            .ok_or_else(|| format!("Buffer {} not found", id))?;
         if offset + data.len() > buf.size {
             return Err("Buffer write overflow".to_string());
         }
@@ -467,14 +479,22 @@ impl GpuComputeDevice {
     }
 
     pub fn read_buffer(&self, id: usize, offset: usize, count: usize) -> Result<Vec<f64>, String> {
-        let buf = self.buffers.get(&id).ok_or_else(|| format!("Buffer {} not found", id))?;
+        let buf = self
+            .buffers
+            .get(&id)
+            .ok_or_else(|| format!("Buffer {} not found", id))?;
         if offset + count > buf.size {
             return Err("Buffer read overflow".to_string());
         }
         Ok(buf.data[offset..offset + count].to_vec())
     }
 
-    pub fn dispatch(&mut self, kernel: &str, workgroups: [usize; 3], buf_ids: &[usize]) -> Result<(), String> {
+    pub fn dispatch(
+        &mut self,
+        kernel: &str,
+        workgroups: [usize; 3],
+        buf_ids: &[usize],
+    ) -> Result<(), String> {
         let total_invocations = workgroups[0] * workgroups[1] * workgroups[2];
         match kernel {
             "saxpy" => {
@@ -484,12 +504,16 @@ impl GpuComputeDevice {
                 }
                 let x_id = buf_ids[0];
                 let y_id = buf_ids[1];
-                let x_data = self.buffers.get(&x_id).map(|b| b.data.clone()).ok_or("Buffer x not found")?;
+                let x_data = self
+                    .buffers
+                    .get(&x_id)
+                    .map(|b| b.data.clone())
+                    .ok_or("Buffer x not found")?;
                 let y_buf = self.buffers.get_mut(&y_id).ok_or("Buffer y not found")?;
 
                 let count = total_invocations.min(x_data.len()).min(y_buf.data.len());
-                for i in 0..count {
-                    y_buf.data[i] = 2.0 * x_data[i] + y_buf.data[i];
+                for (y, x) in y_buf.data[..count].iter_mut().zip(&x_data[..count]) {
+                    *y += 2.0 * x;
                 }
                 Ok(())
             }
@@ -497,7 +521,10 @@ impl GpuComputeDevice {
                 if buf_ids.is_empty() {
                     return Err("relu kernel requires at least 1 buffer".to_string());
                 }
-                let buf = self.buffers.get_mut(&buf_ids[0]).ok_or("Buffer not found")?;
+                let buf = self
+                    .buffers
+                    .get_mut(&buf_ids[0])
+                    .ok_or("Buffer not found")?;
                 let count = total_invocations.min(buf.data.len());
                 for i in 0..count {
                     if buf.data[i] < 0.0 {
@@ -508,6 +535,12 @@ impl GpuComputeDevice {
             }
             _ => Err(format!("Unknown or custom compute kernel '{}'", kernel)),
         }
+    }
+}
+
+impl Default for GpuComputeDevice {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -584,7 +617,9 @@ fn gpu_ones(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, 
 
 fn gpu_arange(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
     if args.len() < 2 {
-        return Err(RuntimeError::new("gpu.arange requires (start, stop, [step])".to_string()).at(span));
+        return Err(
+            RuntimeError::new("gpu.arange requires (start, stop, [step])".to_string()).at(span),
+        );
     }
     let start = to_f64(&args[0], "gpu.arange", span)?;
     let stop = to_f64(&args[1], "gpu.arange", span)?;
@@ -655,7 +690,9 @@ fn gpu_sigmoid(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Valu
 
 fn gpu_softmax(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
     if args.is_empty() {
-        return Err(RuntimeError::new("gpu.softmax requires (tensor, [axis])".to_string()).at(span));
+        return Err(
+            RuntimeError::new("gpu.softmax requires (tensor, [axis])".to_string()).at(span),
+        );
     }
     let t = Tensor::from_shae_value(&args[0], "gpu.softmax", span)?;
     let axis = if args.len() > 1 {
@@ -714,9 +751,16 @@ fn gpu_min(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, R
     Ok(Value::Float(t.min()))
 }
 
-fn gpu_create_buffer(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gpu_create_buffer(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
-        return Err(RuntimeError::new("gpu.create_buffer requires (size, [initial_data])".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "gpu.create_buffer requires (size, [initial_data])".to_string(),
+        )
+        .at(span));
     }
     let size = match &args[0] {
         Value::Int(i) if *i >= 0 => *i as usize,
@@ -729,15 +773,26 @@ fn gpu_create_buffer(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
         None
     };
 
-    let id = get_gpu_device().lock().unwrap().create_buffer(size, initial);
+    let id = get_gpu_device()
+        .lock()
+        .unwrap()
+        .create_buffer(size, initial);
     Ok(Value::Int(id as i64))
 }
 
-fn gpu_write_buffer(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gpu_write_buffer(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gpu.write_buffer", 3, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("gpu.write_buffer: invalid buffer id".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("gpu.write_buffer: invalid buffer id".to_string()).at(span),
+            );
+        }
     };
     let offset = match &args[1] {
         Value::Int(i) if *i >= 0 => *i as usize,
@@ -753,11 +808,19 @@ fn gpu_write_buffer(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result
         .map_err(|e| RuntimeError::new(format!("gpu.write_buffer: {}", e)).at(span))
 }
 
-fn gpu_read_buffer(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gpu_read_buffer(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gpu.read_buffer", 3, &args, span)?;
     let id = match &args[0] {
         Value::Int(i) => *i as usize,
-        _ => return Err(RuntimeError::new("gpu.read_buffer: invalid buffer id".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("gpu.read_buffer: invalid buffer id".to_string()).at(span),
+            );
+        }
     };
     let offset = match &args[1] {
         Value::Int(i) if *i >= 0 => *i as usize,
@@ -783,7 +846,11 @@ fn gpu_dispatch(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Val
     expect_args("gpu.dispatch", 3, &args, span)?;
     let kernel = match &args[0] {
         Value::String(s) => s.clone(),
-        _ => return Err(RuntimeError::new("gpu.dispatch: expected kernel string".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("gpu.dispatch: expected kernel string".to_string()).at(span),
+            );
+        }
     };
     let workgroups = match &args[1] {
         Value::Array(a) => {
@@ -829,7 +896,11 @@ fn extract_shape(v: &Value, fn_name: &str, span: Span) -> Result<Vec<usize>, Run
             let mut res = Vec::with_capacity(arr.len());
             for elem in arr.iter() {
                 let s = val_to_usize(elem).ok_or_else(|| {
-                    RuntimeError::new(format!("{}: shape dimension must be a non-negative integer", fn_name)).at(span)
+                    RuntimeError::new(format!(
+                        "{}: shape dimension must be a non-negative integer",
+                        fn_name
+                    ))
+                    .at(span)
                 })?;
                 res.push(s);
             }
@@ -846,7 +917,8 @@ fn extract_data(v: &Value, fn_name: &str, span: Span) -> Result<Vec<f64>, Runtim
             let mut res = Vec::with_capacity(arr.len());
             for elem in arr.iter() {
                 let d = val_to_f64(elem).ok_or_else(|| {
-                    RuntimeError::new(format!("{}: tensor data element must be a number", fn_name)).at(span)
+                    RuntimeError::new(format!("{}: tensor data element must be a number", fn_name))
+                        .at(span)
                 })?;
                 res.push(d);
             }
@@ -867,7 +939,12 @@ fn val_to_f64(v: &Value) -> Option<f64> {
 
 fn to_f64(v: &Value, fn_name: &str, span: Span) -> Result<f64, RuntimeError> {
     val_to_f64(v).ok_or_else(|| {
-        RuntimeError::new(format!("{}: expected number, got {}", fn_name, v.type_name())).at(span)
+        RuntimeError::new(format!(
+            "{}: expected number, got {}",
+            fn_name,
+            v.type_name()
+        ))
+        .at(span)
     })
 }
 
@@ -931,7 +1008,8 @@ mod tests {
         let y = dev.create_buffer(4, Some(vec![10.0, 20.0, 30.0, 40.0]));
 
         // y = 2 * x + y
-        dev.dispatch("saxpy", [4, 1, 1], &[x, y]).expect("saxpy dispatch");
+        dev.dispatch("saxpy", [4, 1, 1], &[x, y])
+            .expect("saxpy dispatch");
         let out = dev.read_buffer(y, 0, 4).expect("read y");
         assert_eq!(out, vec![12.0, 24.0, 36.0, 48.0]);
     }

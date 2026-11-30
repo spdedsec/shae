@@ -4,7 +4,12 @@ use std::path::{Path, PathBuf};
 struct TempDir(PathBuf);
 impl TempDir {
     fn new(prefix: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("{}_{}_{}", prefix, std::process::id(), fastrand::u64(..)));
+        let p = std::env::temp_dir().join(format!(
+            "{}_{}_{}",
+            prefix,
+            std::process::id(),
+            fastrand::u64(..)
+        ));
         let _ = std::fs::create_dir_all(&p);
         TempDir(p)
     }
@@ -24,7 +29,8 @@ fn test_shae_wal_script_lifecycle() {
     let wal_path = dir.path().join("wal_shae_db");
     let wal_path_str = wal_path.to_str().unwrap();
 
-    let script = format!(r#"
+    let script = format!(
+        r#"
         use {{ open, put, delete, checkpoint, sync, close, recover }} from "std:wal";
 
         let path = "{}";
@@ -58,7 +64,9 @@ fn test_shae_wal_script_lifecycle() {
         assert(records[2].type == "DELETE", "third record type");
 
         assert(records[3].type == "CHECKPOINT", "fourth record type");
-    "#, wal_path_str);
+    "#,
+        wal_path_str
+    );
 
     let res = run_vm(&script);
     assert!(res.is_ok(), "Script evaluation failed: {:?}", res.err());
@@ -70,7 +78,8 @@ fn test_shae_wal_segment_rotation_and_purge() {
     let wal_path = dir.path().join("wal_rot_db");
     let wal_path_str = wal_path.to_str().unwrap();
 
-    let script = format!(r#"
+    let script = format!(
+        r#"
         use {{ open, put, sync, purge, close, recover }} from "std:wal";
 
         let path = "{}";
@@ -93,7 +102,9 @@ fn test_shae_wal_segment_rotation_and_purge() {
         // Pruned older segments, so remaining records are less than total 8 but non-zero
         assert(records.len > 0, "remaining recovered records must be non-zero");
         assert(records.len < 8, "pruned records should be excluded");
-    "#, wal_path_str);
+    "#,
+        wal_path_str
+    );
 
     let res = run_vm(&script);
     assert!(res.is_ok(), "Script evaluation failed: {:?}", res.err());

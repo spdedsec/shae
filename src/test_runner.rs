@@ -125,13 +125,13 @@ pub fn capture_print(text: &str) {
             session.current_captured_stdout.push('\n');
         }
         session.current_captured_stdout.push_str(text);
-    } else if is_worker || lock.len() == 1 {
-        if let Some(session) = lock.values_mut().find(|s| s.is_running_test) {
-            if !session.current_captured_stdout.is_empty() {
-                session.current_captured_stdout.push('\n');
-            }
-            session.current_captured_stdout.push_str(text);
+    } else if (is_worker || lock.len() == 1)
+        && let Some(session) = lock.values_mut().find(|s| s.is_running_test)
+    {
+        if !session.current_captured_stdout.is_empty() {
+            session.current_captured_stdout.push('\n');
         }
+        session.current_captured_stdout.push_str(text);
     }
 }
 
@@ -222,13 +222,12 @@ fn find_test_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
                 {
                     find_test_files_recursive(&path, out);
                 }
-            } else if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-                if (file_name.ends_with("_test.shae")
+            } else if let Some(file_name) = path.file_name().and_then(|n| n.to_str())
+                && (file_name.ends_with("_test.shae")
                     || (file_name.starts_with("test_") && file_name.ends_with(".shae")))
-                    && !out.contains(&path)
-                {
-                    out.push(path);
-                }
+                && !out.contains(&path)
+            {
+                out.push(path);
             }
         }
     }
@@ -523,26 +522,24 @@ running {} test file(s) across {}
         let has_test_blocks = file_content.contains("test(");
 
         // Pre-execution filter check for script-style test files
-        if !has_test_blocks {
-            if let Some(ref pat) = options.filter {
-                let pat_lower = pat.to_lowercase();
-                if !file_str.to_lowercase().contains(&pat_lower) {
-                    let mut lock = SESSIONS.lock().unwrap();
-                    if let Some(session) = lock.get_mut(&tid) {
-                        session.cases.push(TestCase {
-                            name: file_str.clone(),
-                            file: file_str.clone(),
-                            status: TestStatus::Skipped,
-                            duration: Duration::ZERO,
-                            captured_output: None,
-                        });
-                    }
-                    println!(
-                        "test {} ... {}ignored{}",
-                        file_str, COLOR_YELLOW, COLOR_RESET
-                    );
-                    continue;
+        if !has_test_blocks && let Some(ref pat) = options.filter {
+            let pat_lower = pat.to_lowercase();
+            if !file_str.to_lowercase().contains(&pat_lower) {
+                let mut lock = SESSIONS.lock().unwrap();
+                if let Some(session) = lock.get_mut(&tid) {
+                    session.cases.push(TestCase {
+                        name: file_str.clone(),
+                        file: file_str.clone(),
+                        status: TestStatus::Skipped,
+                        duration: Duration::ZERO,
+                        captured_output: None,
+                    });
                 }
+                println!(
+                    "test {} ... {}ignored{}",
+                    file_str, COLOR_YELLOW, COLOR_RESET
+                );
+                continue;
             }
         }
 

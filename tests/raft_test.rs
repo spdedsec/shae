@@ -75,7 +75,11 @@ fn test_raft_replicated_state_machine_and_consensus_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "raft replication script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "raft replication script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]

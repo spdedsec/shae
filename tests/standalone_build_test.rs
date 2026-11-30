@@ -339,7 +339,10 @@ fn test_standalone_build_missing_file_error() {
         .output()
         .unwrap();
 
-    assert!(!output.status.success(), "Command must fail for missing file");
+    assert!(
+        !output.status.success(),
+        "Command must fail for missing file"
+    );
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("does not exist") || stderr.contains("not found"));
@@ -460,10 +463,14 @@ print("MANIFEST_ENTRY_EXECUTED_SUCCESSFULLY: custom_tool v0.9.0")
         .expect("failed to run shae build with manifest");
     assert!(build_status.success());
 
+    #[cfg(windows)]
+    let expected_bin = temp.path.join("custom_tool.exe");
+    #[cfg(not(windows))]
     let expected_bin = temp.path.join("custom_tool");
     assert!(
         expected_bin.exists(),
-        "Expected auto-detected binary custom_tool to exist"
+        "Expected auto-detected binary {:?} to exist",
+        expected_bin
     );
 
     // Execute the auto-detected binary
@@ -599,11 +606,7 @@ fn test_shae_build_repackaging_protection() {
     let size2 = fs::metadata(&bin2).unwrap().len();
 
     // Repackaging must not accumulate duplicate payloads
-    let diff = if size2 > size1 {
-        size2 - size1
-    } else {
-        size1 - size2
-    };
+    let diff = size2.abs_diff(size1);
     assert!(
         diff < 2048,
         "Repackaging should not accumulate old bundles: size1={}, size2={}",

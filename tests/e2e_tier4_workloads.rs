@@ -165,7 +165,7 @@ return res
     if let Value::Int(scaled_pi) = vm_res {
         // Monte Carlo approximation for Pi * 1000 is approximately 3141
         assert!(
-            scaled_pi >= 2900 && scaled_pi <= 3350,
+            (2900..=3350).contains(&scaled_pi),
             "Scaled Pi estimate {} must be within [2900, 3350]",
             scaled_pi
         );
@@ -177,7 +177,7 @@ return res
     let jit_res = run_script_jit(script);
     if let Ok(Value::Int(jit_pi)) = jit_res {
         assert!(
-            jit_pi >= 2900 && jit_pi <= 3350,
+            (2900..=3350).contains(&jit_pi),
             "JIT Scaled Pi estimate {} must be within [2900, 3350]",
             jit_pi
         );
@@ -299,7 +299,7 @@ fn matrix2x2_det(a, b, c, d) {
     // 3. Consumer queries registry and downloads archive
     let client = reqwest::blocking::Client::new();
     let index_resp = client
-        .get(&format!("{}/packages/shae-matrix-lib.json", registry.url))
+        .get(format!("{}/packages/shae-matrix-lib.json", registry.url))
         .send()
         .expect("Fetch package index");
     assert_eq!(index_resp.status(), 200);

@@ -49,7 +49,11 @@ fn test_shae_columnar_script_lifecycle() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "Columnar script execution failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "Columnar script execution failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -105,5 +109,9 @@ fn test_shae_columnar_group_by_in_script() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "Columnar group-by script execution failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "Columnar group-by script execution failed: {:?}",
+        res.err()
+    );
 }

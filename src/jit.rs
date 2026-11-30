@@ -99,7 +99,7 @@ impl JitEngine {
         }
 
         let chunk = &func.chunk;
-        if func.is_float_candidate() && chunk.code.iter().any(|&b| b == OpCode::IndexGet as u8) {
+        if func.is_float_candidate() && chunk.code.contains(&(OpCode::IndexGet as u8)) {
             return false;
         }
 
@@ -257,7 +257,7 @@ impl JitEngine {
         let mut builder = FunctionBuilder::new(&mut self.ctx.func, &mut self.builder_context);
         let self_callee = self
             .module
-            .declare_func_in_func(inner_func_id, &mut builder.func);
+            .declare_func_in_func(inner_func_id, builder.func);
 
         // Pre-scan block starts
         let mut block_starts = BTreeSet::new();
@@ -509,17 +509,17 @@ impl JitEngine {
 
         let code_len = chunk.code.len();
         while offset < code_len {
-            if offset != 0 {
-                if let Some(&blk) = blocks.get(&offset) {
-                    if let Some(&sp) = block_sp.get(&offset) {
-                        cur_sp = sp;
-                    }
-                    if !block_terminated {
-                        builder.ins().jump(blk, &[]);
-                    }
-                    builder.switch_to_block(blk);
-                    block_terminated = false;
+            if offset != 0
+                && let Some(&blk) = blocks.get(&offset)
+            {
+                if let Some(&sp) = block_sp.get(&offset) {
+                    cur_sp = sp;
                 }
+                if !block_terminated {
+                    builder.ins().jump(blk, &[]);
+                }
+                builder.switch_to_block(blk);
+                block_terminated = false;
             }
 
             if block_terminated {
@@ -1092,7 +1092,7 @@ impl JitEngine {
 
         let inner_callee = self
             .module
-            .declare_func_in_func(inner_func_id, &mut tramp_builder.func);
+            .declare_func_in_func(inner_func_id, tramp_builder.func);
         let tramp_call = tramp_builder.ins().call(
             inner_callee,
             &[t_args, t_num_args, t_out_val, t_zero, t_zero, t_zero],
@@ -1126,7 +1126,7 @@ impl JitEngine {
 
         let inner_callee_osr = self
             .module
-            .declare_func_in_func(inner_func_id, &mut osr_builder.func);
+            .declare_func_in_func(inner_func_id, osr_builder.func);
         let osr_call = osr_builder.ins().call(
             inner_callee_osr,
             &[

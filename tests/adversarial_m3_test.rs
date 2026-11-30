@@ -381,7 +381,7 @@ fn test_adversarial_concurrent_registry_operations() {
     let errors = Arc::new(AtomicUsize::new(0));
 
     // Spawn 10 persistent dummy actors
-    let actors: Vec<Arc<ActorRef>> = (0..10).map(|_| ActorRef::spawn_fn(|msg| Ok(msg))).collect();
+    let actors: Vec<Arc<ActorRef>> = (0..10).map(|_| ActorRef::spawn_fn(Ok)).collect();
     let actors = Arc::new(actors);
 
     let mut handles = Vec::new();

@@ -138,7 +138,11 @@ pub fn render_vnode_to_buf(node: &VNode, out: &mut String) {
                 if v == "__false__" {
                     continue;
                 }
-                let raw_name = if k == "className" { "class" } else { k.as_str() };
+                let raw_name = if k == "className" {
+                    "class"
+                } else {
+                    k.as_str()
+                };
                 let attr_name = sanitize_attr_name(raw_name);
                 if attr_name.is_empty() {
                     continue;
@@ -156,7 +160,8 @@ pub fn render_vnode_to_buf(node: &VNode, out: &mut String) {
             }
             out.push('>');
             if !is_void_tag(&safe_tag) {
-                if safe_tag.eq_ignore_ascii_case("script") || safe_tag.eq_ignore_ascii_case("style") {
+                if safe_tag.eq_ignore_ascii_case("script") || safe_tag.eq_ignore_ascii_case("style")
+                {
                     for child in &el.children {
                         if let VNode::Text(s) = child {
                             out.push_str(s);
@@ -216,7 +221,10 @@ pub fn vnode_to_shae_value(node: &VNode) -> Value {
             let mut m = IndexMap::new();
             m.insert("_vnode".to_string(), Value::String("fragment".to_string()));
             let arr: Vec<Value> = children.iter().map(vnode_to_shae_value).collect();
-            m.insert("children".to_string(), Value::Array(Arc::new(RwLock::new(arr))));
+            m.insert(
+                "children".to_string(),
+                Value::Array(Arc::new(RwLock::new(arr))),
+            );
             Value::Map(Arc::new(RwLock::new(m)))
         }
         VNode::Element(el) => {
@@ -245,9 +253,15 @@ pub fn vnode_to_shae_value(node: &VNode) -> Value {
             for (k, v) in &el.events {
                 emap.insert(k.clone(), v.clone());
             }
-            m.insert("events".to_string(), Value::Map(Arc::new(RwLock::new(emap))));
+            m.insert(
+                "events".to_string(),
+                Value::Map(Arc::new(RwLock::new(emap))),
+            );
             let arr: Vec<Value> = el.children.iter().map(vnode_to_shae_value).collect();
-            m.insert("children".to_string(), Value::Array(Arc::new(RwLock::new(arr))));
+            m.insert(
+                "children".to_string(),
+                Value::Array(Arc::new(RwLock::new(arr))),
+            );
             Value::Map(Arc::new(RwLock::new(m)))
         }
     }
@@ -607,8 +621,9 @@ fn diff_children(
     // Map keys in old middle slice -> old index (relative to 0)
     let mut old_key_to_idx: HashMap<&str, usize> = HashMap::with_capacity(mid_old_len);
     let mut unkeyed_old: Vec<usize> = Vec::new();
-    for oi in prefix..old_tail {
-        if let Some(k) = old_ch[oi].key() {
+    for (offset, old_child) in old_ch[prefix..old_tail].iter().enumerate() {
+        let oi = prefix + offset;
+        if let Some(k) = old_child.key() {
             old_key_to_idx.insert(k, oi);
         } else {
             unkeyed_old.push(oi);
@@ -684,8 +699,7 @@ fn diff_children(
             });
             // Insert dummy placeholder and shift following indices
             working.insert(ni, usize::MAX);
-            for idx in (ni + 1)..working.len() {
-                let woi = working[idx];
+            for (idx, &woi) in working.iter().enumerate().skip(ni + 1) {
                 if woi != usize::MAX {
                     old_pos_in_working[woi] = idx;
                 }
@@ -745,7 +759,11 @@ fn apply_single_patch(root: &mut VNode, patch: &Patch) -> Result<(), String> {
             let target = get_node_mut(root, path)?;
             let children = get_children_mut(target)?;
             if *index > children.len() {
-                return Err(format!("InsertChild index {} out of bounds ({})", index, children.len()));
+                return Err(format!(
+                    "InsertChild index {} out of bounds ({})",
+                    index,
+                    children.len()
+                ));
             }
             children.insert(*index, node.clone());
         }
@@ -753,7 +771,11 @@ fn apply_single_patch(root: &mut VNode, patch: &Patch) -> Result<(), String> {
             let target = get_node_mut(root, path)?;
             let children = get_children_mut(target)?;
             if *index >= children.len() {
-                return Err(format!("RemoveChild index {} out of bounds ({})", index, children.len()));
+                return Err(format!(
+                    "RemoveChild index {} out of bounds ({})",
+                    index,
+                    children.len()
+                ));
             }
             children.remove(*index);
         }
@@ -825,7 +847,7 @@ struct ComputedEntry {
     cached: Option<Value>,
     dirty: bool,
     computing: bool,
-    deps: Vec<u64>,        // signal or computed IDs depending on (using unified ID space)
+    deps: Vec<u64>, // signal or computed IDs depending on (using unified ID space)
     subscribers: Vec<SubscriberKind>,
 }
 
@@ -876,24 +898,24 @@ fn record_dependency(dep_id: u64, sub: SubscriberKind) {
         if !sig.subscribers.contains(&sub) {
             sig.subscribers.push(sub);
         }
-    } else if let Some(comp) = st.computeds.get_mut(&dep_id) {
-        if !comp.subscribers.contains(&sub) {
-            comp.subscribers.push(sub);
-        }
+    } else if let Some(comp) = st.computeds.get_mut(&dep_id)
+        && !comp.subscribers.contains(&sub)
+    {
+        comp.subscribers.push(sub);
     }
     match sub {
         SubscriberKind::Computed(cid) => {
-            if let Some(c) = st.computeds.get_mut(&cid) {
-                if !c.deps.contains(&dep_id) {
-                    c.deps.push(dep_id);
-                }
+            if let Some(c) = st.computeds.get_mut(&cid)
+                && !c.deps.contains(&dep_id)
+            {
+                c.deps.push(dep_id);
             }
         }
         SubscriberKind::Effect(eid) => {
-            if let Some(e) = st.effects.get_mut(&eid) {
-                if !e.deps.contains(&dep_id) {
-                    e.deps.push(dep_id);
-                }
+            if let Some(e) = st.effects.get_mut(&eid)
+                && !e.deps.contains(&dep_id)
+            {
+                e.deps.push(dep_id);
             }
         }
     }
@@ -923,7 +945,12 @@ pub fn signal_get(id: u64) -> Result<Value, String> {
         .ok_or_else(|| format!("Invalid signal id {}", id))
 }
 
-pub fn signal_set(ev: &mut Evaluator, id: u64, new_val: Value, span: Span) -> Result<Value, RuntimeError> {
+pub fn signal_set(
+    ev: &mut Evaluator,
+    id: u64,
+    new_val: Value,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let mut queue = Vec::new();
     {
         let mut st = store().lock().unwrap();
@@ -949,14 +976,19 @@ pub fn signal_set(ev: &mut Evaluator, id: u64, new_val: Value, span: Span) -> Re
     Ok(new_val)
 }
 
-fn propagate_dirty_locked(st: &mut ReactiveStore, subs: &[SubscriberKind], effects_out: &mut Vec<u64>) {
+fn propagate_dirty_locked(
+    st: &mut ReactiveStore,
+    subs: &[SubscriberKind],
+    effects_out: &mut Vec<u64>,
+) {
     for &sub in subs {
         match sub {
             SubscriberKind::Effect(eid) => {
-                if let Some(eff) = st.effects.get(&eid) {
-                    if eff.active && !effects_out.contains(&eid) {
-                        effects_out.push(eid);
-                    }
+                if let Some(eff) = st.effects.get(&eid)
+                    && eff.active
+                    && !effects_out.contains(&eid)
+                {
+                    effects_out.push(eid);
                 }
             }
             SubscriberKind::Computed(cid) => {
@@ -1007,18 +1039,22 @@ pub fn computed_get(ev: &mut Evaluator, id: u64, span: Span) -> Result<Value, Ru
             .get_mut(&id)
             .ok_or_else(|| RuntimeError::new(format!("Invalid computed id {}", id)).at(span))?;
         if comp.computing {
-            return Err(RuntimeError::new("Cyclic dependency detected in computed signal".to_string()).at(span));
+            return Err(RuntimeError::new(
+                "Cyclic dependency detected in computed signal".to_string(),
+            )
+            .at(span));
         }
-        if !comp.dirty {
-            if let Some(val) = &comp.cached {
-                return Ok(val.clone());
-            }
+        if !comp.dirty
+            && let Some(val) = &comp.cached
+        {
+            return Ok(val.clone());
         }
         comp.computing = true;
         let prev_deps = std::mem::take(&mut comp.deps);
         for dep_id in prev_deps {
             if let Some(sig) = st.signals.get_mut(&dep_id) {
-                sig.subscribers.retain(|x| *x != SubscriberKind::Computed(id));
+                sig.subscribers
+                    .retain(|x| *x != SubscriberKind::Computed(id));
             } else if let Some(c) = st.computeds.get_mut(&dep_id) {
                 c.subscribers.retain(|x| *x != SubscriberKind::Computed(id));
             }
@@ -1144,7 +1180,8 @@ fn apps() -> &'static Mutex<HashMap<u64, MountedApp>> {
 
 pub fn mount_app(ev: &mut Evaluator, render_fn: Value, span: Span) -> Result<Value, RuntimeError> {
     let initial_val = ev.call_value(&render_fn, Vec::new(), span)?;
-    let initial_tree = shae_value_to_vnode(&initial_val).map_err(|e| RuntimeError::new(e).at(span))?;
+    let initial_tree =
+        shae_value_to_vnode(&initial_val).map_err(|e| RuntimeError::new(e).at(span))?;
     let id = NEXT_REACTIVE_ID.fetch_add(1, Ordering::SeqCst);
 
     {
@@ -1204,13 +1241,14 @@ fn dispatch_app_event(
         let norm_name = normalize_event_name(event_name);
         match target {
             VNode::Element(el) => el.events.get(&norm_name).cloned().ok_or_else(|| {
-                RuntimeError::new(format!("No '{}' event handler on target VNode", norm_name)).at(span)
+                RuntimeError::new(format!("No '{}' event handler on target VNode", norm_name))
+                    .at(span)
             })?,
             _ => {
-                return Err(
-                    RuntimeError::new("Cannot dispatch event to non-element VNode".to_string())
-                        .at(span),
+                return Err(RuntimeError::new(
+                    "Cannot dispatch event to non-element VNode".to_string(),
                 )
+                .at(span));
             }
         }
     };
@@ -1251,7 +1289,11 @@ fn make_app_handle(id: u64) -> Value {
     Value::Map(Arc::new(RwLock::new(m)))
 }
 
-fn get_handle_id(map: &Arc<RwLock<IndexMap<String, Value>>>, field: &str, span: Span) -> Result<u64, RuntimeError> {
+fn get_handle_id(
+    map: &Arc<RwLock<IndexMap<String, Value>>>,
+    field: &str,
+    span: Span,
+) -> Result<u64, RuntimeError> {
     let g = map.read().unwrap();
     match g.get(field) {
         Some(Value::Int(i)) if *i > 0 => Ok(*i as u64),
@@ -1274,10 +1316,9 @@ pub fn eval_vdom_signal_method(
             signal_set(ev, id, val, span)
         }
         "update" => {
-            let updater = args
-                .into_iter()
-                .next()
-                .ok_or_else(|| RuntimeError::new("signal.update requires a callback".to_string()).at(span))?;
+            let updater = args.into_iter().next().ok_or_else(|| {
+                RuntimeError::new("signal.update requires a callback".to_string()).at(span)
+            })?;
             let cur = signal_get(id).map_err(|e| RuntimeError::new(e).at(span))?;
             let next = ev.call_value(&updater, vec![cur], span)?;
             signal_set(ev, id, next, span)
@@ -1390,12 +1431,19 @@ fn parse_path_arg(val: &Value, span: Span) -> Result<Vec<usize>, RuntimeError> {
             for item in items.iter() {
                 match item {
                     Value::Int(i) if *i >= 0 => out.push(*i as usize),
-                    _ => return Err(RuntimeError::new("Path indices must be non-negative integers".to_string()).at(span)),
+                    _ => {
+                        return Err(RuntimeError::new(
+                            "Path indices must be non-negative integers".to_string(),
+                        )
+                        .at(span));
+                    }
                 }
             }
             Ok(out)
         }
-        _ => Err(RuntimeError::new("Expected array of child indices for path".to_string()).at(span)),
+        _ => {
+            Err(RuntimeError::new("Expected array of child indices for path".to_string()).at(span))
+        }
     }
 }
 
@@ -1461,34 +1509,53 @@ fn builtin_h(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
         let second = &args[1];
         if let Value::Map(m) = second {
             if is_vnode_map(second) {
-                children.push(shae_value_to_vnode(second).map_err(|e| RuntimeError::new(e).at(span))?);
+                children
+                    .push(shae_value_to_vnode(second).map_err(|e| RuntimeError::new(e).at(span))?);
             } else {
-                extract_props_from_map(&m.read().unwrap(), &mut key, &mut props_map, &mut events_map);
+                extract_props_from_map(
+                    &m.read().unwrap(),
+                    &mut key,
+                    &mut props_map,
+                    &mut events_map,
+                );
             }
         } else if let Value::Array(arr) = second {
             for item in arr.read().unwrap().iter() {
-                children.push(shae_value_to_vnode(item).map_err(|e| RuntimeError::new(e).at(span))?);
+                children
+                    .push(shae_value_to_vnode(item).map_err(|e| RuntimeError::new(e).at(span))?);
             }
         } else if !matches!(second, Value::Null) {
             children.push(shae_value_to_vnode(second).map_err(|e| RuntimeError::new(e).at(span))?);
         }
     } else if args.len() >= 3 {
         if let Value::Map(m) = &args[1] {
-            extract_props_from_map(&m.read().unwrap(), &mut key, &mut props_map, &mut events_map);
+            extract_props_from_map(
+                &m.read().unwrap(),
+                &mut key,
+                &mut props_map,
+                &mut events_map,
+            );
         } else if !matches!(&args[1], Value::Null) {
-            return Err(RuntimeError::new("vdom.h: second argument must be props map or null".to_string()).at(span));
+            return Err(RuntimeError::new(
+                "vdom.h: second argument must be props map or null".to_string(),
+            )
+            .at(span));
         }
 
         for arg in args.iter().skip(2) {
             match arg {
                 Value::Array(arr) => {
                     for item in arr.read().unwrap().iter() {
-                        children.push(shae_value_to_vnode(item).map_err(|e| RuntimeError::new(e).at(span))?);
+                        children.push(
+                            shae_value_to_vnode(item).map_err(|e| RuntimeError::new(e).at(span))?,
+                        );
                     }
                 }
                 Value::Null => {}
                 other => {
-                    children.push(shae_value_to_vnode(other).map_err(|e| RuntimeError::new(e).at(span))?);
+                    children.push(
+                        shae_value_to_vnode(other).map_err(|e| RuntimeError::new(e).at(span))?,
+                    );
                 }
             }
         }
@@ -1544,7 +1611,11 @@ fn builtin_text(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Val
     Ok(vnode_to_shae_value(&VNode::Text(s)))
 }
 
-fn builtin_comment(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_comment(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let s = args
         .first()
         .ok_or_else(|| RuntimeError::new("vdom.comment requires 1 argument".to_string()).at(span))?
@@ -1552,18 +1623,25 @@ fn builtin_comment(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(vnode_to_shae_value(&VNode::Comment(s)))
 }
 
-fn builtin_fragment(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_fragment(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     let mut children = Vec::new();
     for arg in &args {
         match arg {
             Value::Array(arr) => {
                 for item in arr.read().unwrap().iter() {
-                    children.push(shae_value_to_vnode(item).map_err(|e| RuntimeError::new(e).at(span))?);
+                    children.push(
+                        shae_value_to_vnode(item).map_err(|e| RuntimeError::new(e).at(span))?,
+                    );
                 }
             }
             Value::Null => {}
             other => {
-                children.push(shae_value_to_vnode(other).map_err(|e| RuntimeError::new(e).at(span))?);
+                children
+                    .push(shae_value_to_vnode(other).map_err(|e| RuntimeError::new(e).at(span))?);
             }
         }
     }
@@ -1572,7 +1650,9 @@ fn builtin_fragment(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result
 
 fn builtin_diff(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
     if args.len() != 2 {
-        return Err(RuntimeError::new("vdom.diff requires (old_vnode, new_vnode)".to_string()).at(span));
+        return Err(
+            RuntimeError::new("vdom.diff requires (old_vnode, new_vnode)".to_string()).at(span),
+        );
     }
     let old = shae_value_to_vnode(&args[0]).map_err(|e| RuntimeError::new(e).at(span))?;
     let new = shae_value_to_vnode(&args[1]).map_err(|e| RuntimeError::new(e).at(span))?;
@@ -1647,13 +1727,22 @@ fn patch_from_shae_value(val: &Value) -> Result<Patch, String> {
     }
 }
 
-fn builtin_apply_patches(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_apply_patches(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.len() != 2 {
-        return Err(RuntimeError::new("vdom.apply_patches requires (vnode, patches)".to_string()).at(span));
+        return Err(
+            RuntimeError::new("vdom.apply_patches requires (vnode, patches)".to_string()).at(span),
+        );
     }
     let root = shae_value_to_vnode(&args[0]).map_err(|e| RuntimeError::new(e).at(span))?;
     let Value::Array(arr) = &args[1] else {
-        return Err(RuntimeError::new("vdom.apply_patches: second argument must be array of patches".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "vdom.apply_patches: second argument must be array of patches".to_string(),
+        )
+        .at(span));
     };
     let patches: Vec<Patch> = arr
         .read()
@@ -1666,24 +1755,36 @@ fn builtin_apply_patches(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     Ok(vnode_to_shae_value(&patched))
 }
 
-fn builtin_render_html(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let val = args
-        .first()
-        .ok_or_else(|| RuntimeError::new("vdom.render_html requires a VNode".to_string()).at(span))?;
+fn builtin_render_html(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
+    let val = args.first().ok_or_else(|| {
+        RuntimeError::new("vdom.render_html requires a VNode".to_string()).at(span)
+    })?;
     let node = shae_value_to_vnode(val).map_err(|e| RuntimeError::new(e).at(span))?;
     Ok(Value::String(render_vnode_to_html(&node)))
 }
 
-fn builtin_signal(_ev: &mut Evaluator, args: Vec<Value>, _span: Span) -> Result<Value, RuntimeError> {
+fn builtin_signal(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    _span: Span,
+) -> Result<Value, RuntimeError> {
     let init = args.into_iter().next().unwrap_or(Value::Null);
     let id = signal_create(init);
     Ok(make_signal_handle(id))
 }
 
-fn builtin_sig_get(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let first = args
-        .first()
-        .ok_or_else(|| RuntimeError::new("sig_get requires a signal handle".to_string()).at(span))?;
+fn builtin_sig_get(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
+    let first = args.first().ok_or_else(|| {
+        RuntimeError::new("sig_get requires a signal handle".to_string()).at(span)
+    })?;
     let id = match first {
         Value::Map(m) => get_handle_id(m, "_vdom_signal_id", span)?,
         Value::Int(i) if *i > 0 => *i as u64,
@@ -1692,7 +1793,11 @@ fn builtin_sig_get(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     signal_get(id).map_err(|e| RuntimeError::new(e).at(span))
 }
 
-fn builtin_sig_set(ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_sig_set(
+    ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.len() < 2 {
         return Err(RuntimeError::new("sig_set requires (signal, value)".to_string()).at(span));
     }
@@ -1704,48 +1809,59 @@ fn builtin_sig_set(ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<V
     signal_set(ev, id, args[1].clone(), span)
 }
 
-fn builtin_computed(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let fn_val = args
-        .into_iter()
-        .next()
-        .ok_or_else(|| RuntimeError::new("vdom.computed requires a callback function".to_string()).at(span))?;
+fn builtin_computed(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
+    let fn_val = args.into_iter().next().ok_or_else(|| {
+        RuntimeError::new("vdom.computed requires a callback function".to_string()).at(span)
+    })?;
     let id = computed_create(fn_val);
     Ok(make_computed_handle(id))
 }
 
 fn builtin_effect(ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let fn_val = args
-        .into_iter()
-        .next()
-        .ok_or_else(|| RuntimeError::new("vdom.effect requires a callback function".to_string()).at(span))?;
+    let fn_val = args.into_iter().next().ok_or_else(|| {
+        RuntimeError::new("vdom.effect requires a callback function".to_string()).at(span)
+    })?;
     let id = effect_create(ev, fn_val, span)?;
     Ok(make_effect_handle(id))
 }
 
 fn builtin_batch(ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let fn_val = args
-        .into_iter()
-        .next()
-        .ok_or_else(|| RuntimeError::new("vdom.batch requires a callback function".to_string()).at(span))?;
+    let fn_val = args.into_iter().next().ok_or_else(|| {
+        RuntimeError::new("vdom.batch requires a callback function".to_string()).at(span)
+    })?;
     run_batch(ev, fn_val, span)
 }
 
 fn builtin_mount(ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
-    let fn_val = args
-        .into_iter()
-        .next()
-        .ok_or_else(|| RuntimeError::new("vdom.mount requires a render function".to_string()).at(span))?;
+    let fn_val = args.into_iter().next().ok_or_else(|| {
+        RuntimeError::new("vdom.mount requires a render function".to_string()).at(span)
+    })?;
     mount_app(ev, fn_val, span)
 }
 
-fn builtin_dispatch(ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn builtin_dispatch(
+    ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     if args.len() < 3 {
-        return Err(RuntimeError::new("vdom.dispatch requires (app, path, event_name, [payload])".to_string()).at(span));
+        return Err(RuntimeError::new(
+            "vdom.dispatch requires (app, path, event_name, [payload])".to_string(),
+        )
+        .at(span));
     }
     let id = match &args[0] {
         Value::Map(m) => get_handle_id(m, "_vdom_app_id", span)?,
         Value::Int(i) if *i > 0 => *i as u64,
-        _ => return Err(RuntimeError::new("vdom.dispatch expected mounted app handle".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("vdom.dispatch expected mounted app handle".to_string()).at(span),
+            );
+        }
     };
     let path = parse_path_arg(&args[1], span)?;
     let event_name = args[2].to_display();
@@ -1804,7 +1920,11 @@ mod tests {
             "ul",
             &[],
             vec![
-                elem("li", &[("key", "d")], vec![VNode::Text("Delta Updated".into())]),
+                elem(
+                    "li",
+                    &[("key", "d")],
+                    vec![VNode::Text("Delta Updated".into())],
+                ),
                 elem("li", &[("key", "x")], vec![VNode::Text("Extra".into())]),
                 elem("li", &[("key", "a")], vec![VNode::Text("Alpha".into())]),
                 elem("li", &[("key", "c")], vec![VNode::Text("Gamma".into())]),

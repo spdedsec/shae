@@ -55,42 +55,35 @@ impl<R: Read, W: Write> LspServer<R, W> {
                 // Notification from client; no response needed
             }
             Some("textDocument/didOpen") => {
-                if let Some(params) = msg.get("params") {
-                    if let (Some(uri), Some(text)) = (
+                if let Some(params) = msg.get("params")
+                    && let (Some(uri), Some(text)) = (
                         params.pointer("/textDocument/uri").and_then(|u| u.as_str()),
                         params
                             .pointer("/textDocument/text")
                             .and_then(|t| t.as_str()),
-                    ) {
-                        self.documents.insert(uri.to_string(), text.to_string());
-                        self.publish_diagnostics(uri, text)?;
-                    }
+                    )
+                {
+                    self.documents.insert(uri.to_string(), text.to_string());
+                    self.publish_diagnostics(uri, text)?;
                 }
             }
             Some("textDocument/didChange") => {
-                if let Some(params) = msg.get("params") {
-                    if let Some(uri) = params.pointer("/textDocument/uri").and_then(|u| u.as_str())
-                    {
-                        if let Some(changes) =
-                            params.pointer("/contentChanges").and_then(|c| c.as_array())
-                        {
-                            if let Some(last_change) = changes.last() {
-                                if let Some(text) = last_change.get("text").and_then(|t| t.as_str())
-                                {
-                                    self.documents.insert(uri.to_string(), text.to_string());
-                                    self.publish_diagnostics(uri, text)?;
-                                }
-                            }
-                        }
-                    }
+                if let Some(params) = msg.get("params")
+                    && let Some(uri) = params.pointer("/textDocument/uri").and_then(|u| u.as_str())
+                    && let Some(changes) =
+                        params.pointer("/contentChanges").and_then(|c| c.as_array())
+                    && let Some(last_change) = changes.last()
+                    && let Some(text) = last_change.get("text").and_then(|t| t.as_str())
+                {
+                    self.documents.insert(uri.to_string(), text.to_string());
+                    self.publish_diagnostics(uri, text)?;
                 }
             }
             Some("textDocument/didClose") => {
-                if let Some(params) = msg.get("params") {
-                    if let Some(uri) = params.pointer("/textDocument/uri").and_then(|u| u.as_str())
-                    {
-                        self.documents.remove(uri);
-                    }
+                if let Some(params) = msg.get("params")
+                    && let Some(uri) = params.pointer("/textDocument/uri").and_then(|u| u.as_str())
+                {
+                    self.documents.remove(uri);
                 }
             }
             Some("textDocument/completion") => {
@@ -137,10 +130,10 @@ impl<R: Read, W: Write> LspServer<R, W> {
                 break;
             }
 
-            if let Some(len_str) = trimmed.strip_prefix("Content-Length:") {
-                if let Ok(len) = len_str.trim().parse::<usize>() {
-                    content_length = Some(len);
-                }
+            if let Some(len_str) = trimmed.strip_prefix("Content-Length:")
+                && let Ok(len) = len_str.trim().parse::<usize>()
+            {
+                content_length = Some(len);
             }
         }
 
@@ -507,68 +500,66 @@ impl<R: Read, W: Write> LspServer<R, W> {
         if let Some(uri) = msg
             .pointer("/params/textDocument/uri")
             .and_then(|u| u.as_str())
+            && let Some(source) = self.documents.get(uri)
+            && let Ok(tokens) = crate::lexer::tokenize(source)
         {
-            if let Some(source) = self.documents.get(uri) {
-                if let Ok(tokens) = crate::lexer::tokenize(source) {
-                    let (program, _) = crate::parser::parse_with_recovery(tokens);
-                    for stmt in &program.statements {
-                        match &stmt.kind {
-                            crate::ast::StmtKind::FnDef {
-                                name,
-                                params,
-                                return_type,
-                                ..
-                            } => {
-                                let p_str = params
-                                    .iter()
-                                    .map(|p| {
-                                        if let Some(ann) = &p.type_ann {
-                                            format!("{}: {}", p.name, ann)
-                                        } else {
-                                            p.name.clone()
-                                        }
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join(", ");
-                                let ret_str = if let Some(ret) = return_type {
-                                    format!(" -> {}", ret)
+            let (program, _) = crate::parser::parse_with_recovery(tokens);
+            for stmt in &program.statements {
+                match &stmt.kind {
+                    crate::ast::StmtKind::FnDef {
+                        name,
+                        params,
+                        return_type,
+                        ..
+                    } => {
+                        let p_str = params
+                            .iter()
+                            .map(|p| {
+                                if let Some(ann) = &p.type_ann {
+                                    format!("{}: {}", p.name, ann)
                                 } else {
-                                    String::new()
-                                };
-                                items.push(json!({
-                                    "label": name,
-                                    "kind": 3, // Function
-                                    "detail": format!("fn {}({}){}", name, p_str, ret_str)
-                                }));
-                            }
-                            crate::ast::StmtKind::StructDef { name, fields } => {
-                                let f_str = fields
-                                    .iter()
-                                    .map(|f| {
-                                        if let Some(ann) = &f.type_ann {
-                                            format!("{}: {}", f.name, ann)
-                                        } else {
-                                            f.name.clone()
-                                        }
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join(", ");
-                                items.push(json!({
-                                    "label": name,
-                                    "kind": 22, // Struct
-                                    "detail": format!("struct {} {{ {} }}", name, f_str)
-                                }));
-                            }
-                            crate::ast::StmtKind::EnumDef { name, .. } => {
-                                items.push(json!({
-                                    "label": name,
-                                    "kind": 13, // Enum
-                                    "detail": format!("enum {}", name)
-                                }));
-                            }
-                            _ => {}
-                        }
+                                    p.name.clone()
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let ret_str = if let Some(ret) = return_type {
+                            format!(" -> {}", ret)
+                        } else {
+                            String::new()
+                        };
+                        items.push(json!({
+                            "label": name,
+                            "kind": 3, // Function
+                            "detail": format!("fn {}({}){}", name, p_str, ret_str)
+                        }));
                     }
+                    crate::ast::StmtKind::StructDef { name, fields } => {
+                        let f_str = fields
+                            .iter()
+                            .map(|f| {
+                                if let Some(ann) = &f.type_ann {
+                                    format!("{}: {}", f.name, ann)
+                                } else {
+                                    f.name.clone()
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        items.push(json!({
+                            "label": name,
+                            "kind": 22, // Struct
+                            "detail": format!("struct {} {{ {} }}", name, f_str)
+                        }));
+                    }
+                    crate::ast::StmtKind::EnumDef { name, .. } => {
+                        items.push(json!({
+                            "label": name,
+                            "kind": 13, // Enum
+                            "detail": format!("enum {}", name)
+                        }));
+                    }
+                    _ => {}
                 }
             }
         }
@@ -725,20 +716,20 @@ impl<R: Read, W: Write> LspServer<R, W> {
             None => return Vec::new(),
         };
 
-        if let Ok(formatted) = crate::format_source(source) {
-            if formatted != *source {
-                let lines: Vec<&str> = source.lines().collect();
-                let last_line = lines.len().saturating_sub(1);
-                let last_col = lines.last().map(|l| l.len()).unwrap_or(0);
+        if let Ok(formatted) = crate::format_source(source)
+            && formatted != *source
+        {
+            let lines: Vec<&str> = source.lines().collect();
+            let last_line = lines.len().saturating_sub(1);
+            let last_col = lines.last().map(|l| l.len()).unwrap_or(0);
 
-                return vec![json!({
-                    "range": {
-                        "start": { "line": 0, "character": 0 },
-                        "end": { "line": last_line + 1, "character": last_col }
-                    },
-                    "newText": formatted
-                })];
-            }
+            return vec![json!({
+                "range": {
+                    "start": { "line": 0, "character": 0 },
+                    "end": { "line": last_line + 1, "character": last_col }
+                },
+                "newText": formatted
+            })];
         }
 
         Vec::new()

@@ -252,7 +252,7 @@ impl ModuleDoc {
                 for param in &item.params {
                     md.push_str(&format!("- `{}`\n", param));
                 }
-                md.push_str("\n");
+                md.push('\n');
             }
 
             if !item.fields.is_empty() {
@@ -260,7 +260,7 @@ impl ModuleDoc {
                 for field in &item.fields {
                     md.push_str(&format!("- `{}`\n", field));
                 }
-                md.push_str("\n");
+                md.push('\n');
             }
 
             if !item.variants.is_empty() {
@@ -268,7 +268,7 @@ impl ModuleDoc {
                 for variant in &item.variants {
                     md.push_str(&format!("- `{}`\n", variant));
                 }
-                md.push_str("\n");
+                md.push('\n');
             }
 
             md.push_str("---\n\n");
@@ -872,7 +872,7 @@ fn collect_shae_files(dir: &Path, modules: &mut Vec<ModuleDoc>) -> Result<(), St
                 continue;
             }
             collect_shae_files(&path, modules)?;
-        } else if path.extension().map_or(false, |ext| ext == "shae") {
+        } else if path.extension().is_some_and(|ext| ext == "shae") {
             let file_name = path.file_name().unwrap_or_default().to_string_lossy();
             if file_name.ends_with("_test.shae") {
                 continue;

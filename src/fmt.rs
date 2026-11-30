@@ -139,7 +139,7 @@ impl Formatter {
                 }
                 self.indent_level -= 1;
                 self.write_indent();
-                let _ = write!(self.output, "}} catch ({}) {{\n", catch_ident);
+                let _ = writeln!(self.output, "}} catch ({}) {{", catch_ident);
                 self.indent_level += 1;
                 for s in catch_body {
                     self.format_stmt(s);
@@ -217,7 +217,7 @@ impl Formatter {
             }
             StmtKind::EnumDef { name, variants } => {
                 self.write_indent();
-                let _ = write!(self.output, "enum {} {{\n", name);
+                let _ = writeln!(self.output, "enum {} {{", name);
                 self.indent_level += 1;
                 for (i, v) in variants.iter().enumerate() {
                     self.write_indent();
@@ -241,14 +241,22 @@ impl Formatter {
                 self.write_indent();
                 self.output.push('}');
             }
-            StmtKind::Select { cases, default_body } => {
+            StmtKind::Select {
+                cases,
+                default_body,
+            } => {
                 self.write_indent();
                 self.output.push_str("select {\n");
                 self.indent_level += 1;
                 for case in cases {
                     self.write_indent();
                     match case {
-                        crate::ast::SelectCase::Recv { binding, channel, body, .. } => {
+                        crate::ast::SelectCase::Recv {
+                            binding,
+                            channel,
+                            body,
+                            ..
+                        } => {
                             self.output.push_str("case ");
                             if let Some(b) = binding {
                                 let _ = write!(self.output, "{} = ", b);
@@ -272,7 +280,12 @@ impl Formatter {
                                 self.output.push('}');
                             }
                         }
-                        crate::ast::SelectCase::Send { channel, value, body, .. } => {
+                        crate::ast::SelectCase::Send {
+                            channel,
+                            value,
+                            body,
+                            ..
+                        } => {
                             self.output.push_str("case ");
                             self.format_expr(channel, 0);
                             self.output.push_str(" <- ");
@@ -736,6 +749,12 @@ impl Formatter {
                 }
             }
         }
+    }
+}
+
+impl Default for Formatter {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

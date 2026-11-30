@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool as StdAtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool as StdAtomicBool, AtomicI64, Ordering};
 
 use crate::ast::Span;
 use crate::eval::{Evaluator, RuntimeError};
@@ -200,25 +200,30 @@ pub fn validate_cas_orderings(
 
     if fail == Ordering::Release {
         return Err(RuntimeError::new(
-            "Invalid memory ordering for compare_exchange: failure ordering cannot be 'release'".into(),
+            "Invalid memory ordering for compare_exchange: failure ordering cannot be 'release'"
+                .into(),
         )
         .at(span));
     }
     if fail == Ordering::AcqRel {
         return Err(RuntimeError::new(
-            "Invalid memory ordering for compare_exchange: failure ordering cannot be 'acq_rel'".into(),
+            "Invalid memory ordering for compare_exchange: failure ordering cannot be 'acq_rel'"
+                .into(),
         )
         .at(span));
     }
 
-    let valid = match (success, fail) {
-        (Ordering::Relaxed, Ordering::Relaxed) => true,
-        (Ordering::Release, Ordering::Relaxed) => true,
-        (Ordering::Acquire, Ordering::Relaxed | Ordering::Acquire) => true,
-        (Ordering::AcqRel, Ordering::Relaxed | Ordering::Acquire) => true,
-        (Ordering::SeqCst, Ordering::Relaxed | Ordering::Acquire | Ordering::SeqCst) => true,
-        _ => false,
-    };
+    let valid = matches!(
+        (success, fail),
+        (Ordering::Relaxed, Ordering::Relaxed)
+            | (Ordering::Release, Ordering::Relaxed)
+            | (Ordering::Acquire, Ordering::Relaxed | Ordering::Acquire)
+            | (Ordering::AcqRel, Ordering::Relaxed | Ordering::Acquire)
+            | (
+                Ordering::SeqCst,
+                Ordering::Relaxed | Ordering::Acquire | Ordering::SeqCst
+            )
+    );
 
     if !valid {
         return Err(RuntimeError::new(format!(
@@ -321,10 +326,10 @@ pub fn eval_atomic_int_bound_method(
     match method {
         "load" => {
             if args.len() > 1 {
-                return Err(
-                    RuntimeError::new("AtomicInt.load([order]) expects 0 or 1 argument".into())
-                        .at(span),
-                );
+                return Err(RuntimeError::new(
+                    "AtomicInt.load([order]) expects 0 or 1 argument".into(),
+                )
+                .at(span));
             }
             let order = parse_ordering(args.first(), Ordering::SeqCst, span)?;
             let order = validate_load_ordering(order, span)?;
@@ -390,10 +395,10 @@ pub fn eval_atomic_int_bound_method(
         }
         "swap" => {
             if args.is_empty() || args.len() > 2 {
-                return Err(
-                    RuntimeError::new("AtomicInt.swap(val, [order]) expects 1 or 2 arguments".into())
-                        .at(span),
-                );
+                return Err(RuntimeError::new(
+                    "AtomicInt.swap(val, [order]) expects 1 or 2 arguments".into(),
+                )
+                .at(span));
             }
             let val = value_to_i64(&args[0], span, "AtomicInt.swap")?;
             let order = parse_ordering(args.get(1), Ordering::SeqCst, span)?;
@@ -460,11 +465,9 @@ pub fn eval_atomic_int_bound_method(
             let prev = atom.fetch_min(val, order);
             Ok(Value::Int(prev))
         }
-        other => Err(RuntimeError::new(format!(
-            "AtomicInt has no property or method '{}'",
-            other
-        ))
-        .at(span)),
+        other => Err(
+            RuntimeError::new(format!("AtomicInt has no property or method '{}'", other)).at(span),
+        ),
     }
 }
 
@@ -477,10 +480,10 @@ pub fn eval_atomic_bool_bound_method(
     match method {
         "load" => {
             if args.len() > 1 {
-                return Err(
-                    RuntimeError::new("AtomicBool.load([order]) expects 0 or 1 argument".into())
-                        .at(span),
-                );
+                return Err(RuntimeError::new(
+                    "AtomicBool.load([order]) expects 0 or 1 argument".into(),
+                )
+                .at(span));
             }
             let order = parse_ordering(args.first(), Ordering::SeqCst, span)?;
             let order = validate_load_ordering(order, span)?;
@@ -522,10 +525,10 @@ pub fn eval_atomic_bool_bound_method(
         }
         "swap" => {
             if args.is_empty() || args.len() > 2 {
-                return Err(
-                    RuntimeError::new("AtomicBool.swap(val, [order]) expects 1 or 2 arguments".into())
-                        .at(span),
-                );
+                return Err(RuntimeError::new(
+                    "AtomicBool.swap(val, [order]) expects 1 or 2 arguments".into(),
+                )
+                .at(span));
             }
             let val = value_to_bool(&args[0], span, "AtomicBool.swap")?;
             let order = parse_ordering(args.get(1), Ordering::SeqCst, span)?;
@@ -589,11 +592,9 @@ pub fn sync_atomic_int(
         0 => 0,
         1 => value_to_i64(&args[0], span, "AtomicInt")?,
         n => {
-            return Err(RuntimeError::new(format!(
-                "AtomicInt expects 0 or 1 argument, got {}",
-                n
-            ))
-            .at(span));
+            return Err(
+                RuntimeError::new(format!("AtomicInt expects 0 or 1 argument, got {}", n)).at(span),
+            );
         }
     };
     Ok(Value::AtomicInt(Arc::new(AtomicI64::new(initial))))
@@ -624,7 +625,9 @@ pub fn sync_atomic_bool(
 
 pub fn sync_load(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
     if args.is_empty() || args.len() > 2 {
-        return Err(RuntimeError::new("sync.load(atom, [order]) expects 1 or 2 arguments".into()).at(span));
+        return Err(
+            RuntimeError::new("sync.load(atom, [order]) expects 1 or 2 arguments".into()).at(span),
+        );
     }
     match &args[0] {
         Value::AtomicInt(a) => {
@@ -649,7 +652,10 @@ pub fn sync_store(
     span: Span,
 ) -> Result<Value, RuntimeError> {
     if args.len() < 2 || args.len() > 3 {
-        return Err(RuntimeError::new("sync.store(atom, val, [order]) expects 2 or 3 arguments".into()).at(span));
+        return Err(RuntimeError::new(
+            "sync.store(atom, val, [order]) expects 2 or 3 arguments".into(),
+        )
+        .at(span));
     }
     match &args[0] {
         Value::AtomicInt(a) => {
@@ -674,7 +680,10 @@ pub fn sync_fetch_add(
     span: Span,
 ) -> Result<Value, RuntimeError> {
     if args.len() < 2 || args.len() > 3 {
-        return Err(RuntimeError::new("sync.fetch_add(atom, val, [order]) expects 2 or 3 arguments".into()).at(span));
+        return Err(RuntimeError::new(
+            "sync.fetch_add(atom, val, [order]) expects 2 or 3 arguments".into(),
+        )
+        .at(span));
     }
     match &args[0] {
         Value::AtomicInt(a) => {
@@ -695,7 +704,10 @@ pub fn sync_fetch_sub(
     span: Span,
 ) -> Result<Value, RuntimeError> {
     if args.len() < 2 || args.len() > 3 {
-        return Err(RuntimeError::new("sync.fetch_sub(atom, val, [order]) expects 2 or 3 arguments".into()).at(span));
+        return Err(RuntimeError::new(
+            "sync.fetch_sub(atom, val, [order]) expects 2 or 3 arguments".into(),
+        )
+        .at(span));
     }
     match &args[0] {
         Value::AtomicInt(a) => {

@@ -29,6 +29,7 @@ impl NodeState {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "alive" => Some(NodeState::Alive),
@@ -70,8 +71,14 @@ impl GossipMember {
         let mut map = IndexMap::new();
         map.insert("id".to_string(), Value::String(self.id.clone()));
         map.insert("address".to_string(), Value::String(self.address.clone()));
-        map.insert("state".to_string(), Value::String(self.state.as_str().to_string()));
-        map.insert("incarnation".to_string(), Value::Int(self.incarnation as i64));
+        map.insert(
+            "state".to_string(),
+            Value::String(self.state.as_str().to_string()),
+        );
+        map.insert(
+            "incarnation".to_string(),
+            Value::Int(self.incarnation as i64),
+        );
         Value::Map(Arc::new(RwLock::new(map)))
     }
 }
@@ -87,10 +94,19 @@ pub struct GossipRumor {
 impl GossipRumor {
     pub fn to_shae_value(&self) -> Value {
         let mut map = IndexMap::new();
-        map.insert("member_id".to_string(), Value::String(self.member_id.clone()));
+        map.insert(
+            "member_id".to_string(),
+            Value::String(self.member_id.clone()),
+        );
         map.insert("address".to_string(), Value::String(self.address.clone()));
-        map.insert("state".to_string(), Value::String(self.state.as_str().to_string()));
-        map.insert("incarnation".to_string(), Value::Int(self.incarnation as i64));
+        map.insert(
+            "state".to_string(),
+            Value::String(self.state.as_str().to_string()),
+        );
+        map.insert(
+            "incarnation".to_string(),
+            Value::Int(self.incarnation as i64),
+        );
         Value::Map(Arc::new(RwLock::new(map)))
     }
 }
@@ -122,9 +138,9 @@ impl GossipEngine {
 
     pub fn add_member(&self, id: String, address: String) {
         let mut members = self.members.write().unwrap();
-        members.entry(id.clone()).or_insert_with(|| {
-            GossipMember::new(id, address, NodeState::Alive, 0)
-        });
+        members
+            .entry(id.clone())
+            .or_insert_with(|| GossipMember::new(id, address, NodeState::Alive, 0));
     }
 
     /// Processes an incoming rumor according to SWiM epidemic conflict resolution rules.
@@ -132,7 +148,9 @@ impl GossipEngine {
     pub fn apply_rumor(&self, rumor: GossipRumor) -> bool {
         // Rule 1: Self-Refutation
         if rumor.member_id == self.local_id {
-            if rumor.state == NodeState::Suspect && rumor.incarnation >= self.incarnation.load(Ordering::SeqCst) {
+            if rumor.state == NodeState::Suspect
+                && rumor.incarnation >= self.incarnation.load(Ordering::SeqCst)
+            {
                 // Someone suspects us! Increment incarnation and broadcast Alive rumor to refute.
                 let next_inc = rumor.incarnation + 1;
                 self.incarnation.store(next_inc, Ordering::SeqCst);
@@ -258,19 +276,18 @@ impl GossipEngine {
         let mut dead_rumors = Vec::new();
 
         for m in members.values_mut() {
-            if m.state == NodeState::Suspect {
-                if let Some(suspect_start) = m.suspect_since {
-                    if suspect_start.elapsed() >= suspect_timeout {
-                        m.state = NodeState::Dead;
-                        m.suspect_since = None;
-                        dead_rumors.push(GossipRumor {
-                            member_id: m.id.clone(),
-                            address: m.address.clone(),
-                            state: NodeState::Dead,
-                            incarnation: m.incarnation,
-                        });
-                    }
-                }
+            if m.state == NodeState::Suspect
+                && let Some(suspect_start) = m.suspect_since
+                && suspect_start.elapsed() >= suspect_timeout
+            {
+                m.state = NodeState::Dead;
+                m.suspect_since = None;
+                dead_rumors.push(GossipRumor {
+                    member_id: m.id.clone(),
+                    address: m.address.clone(),
+                    state: NodeState::Dead,
+                    incarnation: m.incarnation,
+                });
             }
         }
 
@@ -379,16 +396,27 @@ fn gossip_create(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Va
     expect_args("gossip.create", 2, &args, span)?;
     let id = match &args[0] {
         Value::String(s) => s.clone(),
-        _ => return Err(RuntimeError::new("gossip.create: expected string local_id".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("gossip.create: expected string local_id".to_string()).at(span),
+            );
+        }
     };
     let addr = match &args[1] {
         Value::String(s) => s.clone(),
-        _ => return Err(RuntimeError::new("gossip.create: expected string local_addr".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("gossip.create: expected string local_addr".to_string()).at(span),
+            );
+        }
     };
 
     let engine = Arc::new(GossipEngine::new(id, addr));
     let handle_id = NEXT_GOSSIP_ID.fetch_add(1, Ordering::SeqCst);
-    get_gossip_registry().lock().unwrap().insert(handle_id, engine);
+    get_gossip_registry()
+        .lock()
+        .unwrap()
+        .insert(handle_id, engine);
 
     let mut map = IndexMap::new();
     map.insert("handle".to_string(), Value::Int(handle_id as i64));
@@ -414,7 +442,11 @@ fn get_engine_from_val(v: &Value, span: Span) -> Result<Arc<GossipEngine>, Runti
         .ok_or_else(|| RuntimeError::new(format!("gossip engine {} not found", handle)).at(span))
 }
 
-fn gossip_add_member(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_add_member(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.add_member", 3, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
     let id = match &args[1] {
@@ -430,7 +462,11 @@ fn gossip_add_member(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     Ok(Value::Bool(true))
 }
 
-fn gossip_apply_rumor(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_apply_rumor(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.apply_rumor", 5, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
     let member_id = match &args[1] {
@@ -443,7 +479,12 @@ fn gossip_apply_rumor(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resu
     };
     let state_str = match &args[3] {
         Value::String(s) => s.as_str(),
-        _ => return Err(RuntimeError::new("expected string state ('alive', 'suspect', 'dead')".to_string()).at(span)),
+        _ => {
+            return Err(RuntimeError::new(
+                "expected string state ('alive', 'suspect', 'dead')".to_string(),
+            )
+            .at(span));
+        }
     };
     let state = NodeState::from_str(state_str)
         .ok_or_else(|| RuntimeError::new(format!("invalid node state '{}'", state_str)).at(span))?;
@@ -479,7 +520,11 @@ fn gossip_probe(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Val
     Ok(Value::Bool(true))
 }
 
-fn gossip_check_timeouts(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_check_timeouts(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.check_timeouts", 2, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
     let timeout_ms = match &args[1] {
@@ -492,28 +537,56 @@ fn gossip_check_timeouts(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> R
     Ok(Value::Bool(true))
 }
 
-fn gossip_alive_members(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_alive_members(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.alive_members", 1, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
-    let members: Vec<Value> = engine.alive_members().into_iter().map(|m| m.to_shae_value()).collect();
+    let members: Vec<Value> = engine
+        .alive_members()
+        .into_iter()
+        .map(|m| m.to_shae_value())
+        .collect();
     Ok(Value::Array(Arc::new(RwLock::new(members))))
 }
 
-fn gossip_suspect_members(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_suspect_members(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.suspect_members", 1, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
-    let members: Vec<Value> = engine.suspect_members().into_iter().map(|m| m.to_shae_value()).collect();
+    let members: Vec<Value> = engine
+        .suspect_members()
+        .into_iter()
+        .map(|m| m.to_shae_value())
+        .collect();
     Ok(Value::Array(Arc::new(RwLock::new(members))))
 }
 
-fn gossip_dead_members(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_dead_members(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.dead_members", 1, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
-    let members: Vec<Value> = engine.dead_members().into_iter().map(|m| m.to_shae_value()).collect();
+    let members: Vec<Value> = engine
+        .dead_members()
+        .into_iter()
+        .map(|m| m.to_shae_value())
+        .collect();
     Ok(Value::Array(Arc::new(RwLock::new(members))))
 }
 
-fn gossip_is_alive(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_is_alive(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.is_alive", 2, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
     let id = match &args[1] {
@@ -523,7 +596,11 @@ fn gossip_is_alive(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<
     Ok(Value::Bool(engine.is_alive(id)))
 }
 
-fn gossip_is_suspect(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_is_suspect(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.is_suspect", 2, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
     let id = match &args[1] {
@@ -533,14 +610,22 @@ fn gossip_is_suspect(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     Ok(Value::Bool(engine.is_suspect(id)))
 }
 
-fn gossip_drain_rumors(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn gossip_drain_rumors(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("gossip.drain_rumors", 2, &args, span)?;
     let engine = get_engine_from_val(&args[0], span)?;
     let max_count = match &args[1] {
         Value::Int(i) if *i >= 0 => *i as usize,
         _ => 10,
     };
-    let rumors: Vec<Value> = engine.drain_rumors(max_count).into_iter().map(|r| r.to_shae_value()).collect();
+    let rumors: Vec<Value> = engine
+        .drain_rumors(max_count)
+        .into_iter()
+        .map(|r| r.to_shae_value())
+        .collect();
     Ok(Value::Array(Arc::new(RwLock::new(rumors))))
 }
 

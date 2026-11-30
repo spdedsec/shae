@@ -274,8 +274,7 @@ impl RaftNode {
         }
 
         // Append any new entries not already in the log
-        let mut insert_idx = args.prev_log_index;
-        for entry in &args.entries {
+        for (insert_idx, entry) in (args.prev_log_index..).zip(args.entries.iter()) {
             if insert_idx < log.len() {
                 if log[insert_idx].term != entry.term {
                     log.truncate(insert_idx);
@@ -284,7 +283,6 @@ impl RaftNode {
             } else {
                 log.push(entry.clone());
             }
-            insert_idx += 1;
         }
 
         let match_index = log.len();
@@ -473,7 +471,11 @@ fn raft_create(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Valu
             }
             list
         }
-        _ => return Err(RuntimeError::new("raft.create: expected peers array".to_string()).at(span)),
+        _ => {
+            return Err(
+                RuntimeError::new("raft.create: expected peers array".to_string()).at(span),
+            );
+        }
     };
 
     let node = Arc::new(RaftNode::new(id, peers));
@@ -504,7 +506,11 @@ fn get_raft_from_val(v: &Value, span: Span) -> Result<Arc<RaftNode>, RuntimeErro
         .ok_or_else(|| RuntimeError::new(format!("raft node {} not found", handle)).at(span))
 }
 
-fn raft_start_election(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn raft_start_election(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("raft.start_election", 1, &args, span)?;
     let node = get_raft_from_val(&args[0], span)?;
     let (term, reqs) = node.start_election();
@@ -517,16 +523,29 @@ fn raft_start_election(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Res
             let mut rm = IndexMap::new();
             rm.insert("term".to_string(), Value::Int(r.term as i64));
             rm.insert("candidate_id".to_string(), Value::String(r.candidate_id));
-            rm.insert("last_log_index".to_string(), Value::Int(r.last_log_index as i64));
-            rm.insert("last_log_term".to_string(), Value::Int(r.last_log_term as i64));
+            rm.insert(
+                "last_log_index".to_string(),
+                Value::Int(r.last_log_index as i64),
+            );
+            rm.insert(
+                "last_log_term".to_string(),
+                Value::Int(r.last_log_term as i64),
+            );
             Value::Map(Arc::new(RwLock::new(rm)))
         })
         .collect();
-    map.insert("requests".to_string(), Value::Array(Arc::new(RwLock::new(req_vals))));
+    map.insert(
+        "requests".to_string(),
+        Value::Array(Arc::new(RwLock::new(req_vals))),
+    );
     Ok(Value::Map(Arc::new(RwLock::new(map))))
 }
 
-fn raft_receive_vote(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn raft_receive_vote(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("raft.receive_vote", 4, &args, span)?;
     let node = get_raft_from_val(&args[0], span)?;
     let from = match &args[1] {
@@ -546,7 +565,11 @@ fn raft_receive_vote(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resul
     Ok(Value::Bool(is_leader))
 }
 
-fn raft_handle_request_vote(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn raft_handle_request_vote(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("raft.handle_request_vote", 5, &args, span)?;
     let node = get_raft_from_val(&args[0], span)?;
     let term = match &args[1] {
@@ -580,7 +603,11 @@ fn raft_handle_request_vote(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -
     Ok(Value::Map(Arc::new(RwLock::new(map))))
 }
 
-fn raft_handle_append_entries(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn raft_handle_append_entries(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("raft.handle_append_entries", 7, &args, span)?;
     let node = get_raft_from_val(&args[0], span)?;
     let term = match &args[1] {
@@ -606,10 +633,32 @@ fn raft_handle_append_entries(_ev: &mut Evaluator, args: Vec<Value>, span: Span)
             for item in arr.iter() {
                 if let Value::Map(m) = item {
                     let map = m.read().unwrap();
-                    let idx = map.get("index").and_then(|v| match v { Value::Int(i) => Some(*i as usize), _ => None }).unwrap_or(0);
-                    let trm = map.get("term").and_then(|v| match v { Value::Int(i) => Some(*i as u64), _ => None }).unwrap_or(0);
-                    let cmd = map.get("command").and_then(|v| match v { Value::String(s) => Some(s.clone()), _ => None }).unwrap_or_default();
-                    list.push(LogEntry { index: idx, term: trm, command: cmd });
+                    let idx = map
+                        .get("index")
+                        .and_then(|v| match v {
+                            Value::Int(i) => Some(*i as usize),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    let trm = map
+                        .get("term")
+                        .and_then(|v| match v {
+                            Value::Int(i) => Some(*i as u64),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    let cmd = map
+                        .get("command")
+                        .and_then(|v| match v {
+                            Value::String(s) => Some(s.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default();
+                    list.push(LogEntry {
+                        index: idx,
+                        term: trm,
+                        command: cmd,
+                    });
                 }
             }
             list
@@ -634,7 +683,10 @@ fn raft_handle_append_entries(_ev: &mut Evaluator, args: Vec<Value>, span: Span)
     let mut map = IndexMap::new();
     map.insert("term".to_string(), Value::Int(reply.term as i64));
     map.insert("success".to_string(), Value::Bool(reply.success));
-    map.insert("match_index".to_string(), Value::Int(reply.match_index as i64));
+    map.insert(
+        "match_index".to_string(),
+        Value::Int(reply.match_index as i64),
+    );
     Ok(Value::Map(Arc::new(RwLock::new(map))))
 }
 
@@ -651,7 +703,11 @@ fn raft_propose(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Val
         .map_err(|e| RuntimeError::new(format!("raft.propose: {}", e)).at(span))
 }
 
-fn raft_record_replication(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn raft_record_replication(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("raft.record_replication", 3, &args, span)?;
     let node = get_raft_from_val(&args[0], span)?;
     let peer = match &args[1] {
@@ -667,7 +723,11 @@ fn raft_record_replication(_ev: &mut Evaluator, args: Vec<Value>, span: Span) ->
     Ok(Value::Bool(advanced))
 }
 
-fn raft_get_state(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn raft_get_state(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("raft.get_state", 1, &args, span)?;
     let node = get_raft_from_val(&args[0], span)?;
 
@@ -675,10 +735,22 @@ fn raft_get_state(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<V
     map.insert("id".to_string(), Value::String(node.id.clone()));
     let role = *node.role.read().unwrap();
     map.insert("role".to_string(), Value::String(role.as_str().to_string()));
-    map.insert("is_leader".to_string(), Value::Bool(role == RaftRole::Leader));
-    map.insert("term".to_string(), Value::Int(*node.current_term.read().unwrap() as i64));
-    map.insert("commit_index".to_string(), Value::Int(*node.commit_index.read().unwrap() as i64));
-    map.insert("last_applied".to_string(), Value::Int(*node.last_applied.read().unwrap() as i64));
+    map.insert(
+        "is_leader".to_string(),
+        Value::Bool(role == RaftRole::Leader),
+    );
+    map.insert(
+        "term".to_string(),
+        Value::Int(*node.current_term.read().unwrap() as i64),
+    );
+    map.insert(
+        "commit_index".to_string(),
+        Value::Int(*node.commit_index.read().unwrap() as i64),
+    );
+    map.insert(
+        "last_applied".to_string(),
+        Value::Int(*node.last_applied.read().unwrap() as i64),
+    );
     Ok(Value::Map(Arc::new(RwLock::new(map))))
 }
 
@@ -736,7 +808,9 @@ mod tests {
         *leader.current_term.write().unwrap() = 1;
 
         // Propose command to leader
-        let idx = leader.propose("SET user:42 Alice").expect("proposal succeeds");
+        let idx = leader
+            .propose("SET user:42 Alice")
+            .expect("proposal succeeds");
         assert_eq!(idx, 1);
 
         // Follower receives AppendEntries

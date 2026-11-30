@@ -1,11 +1,11 @@
 use serde_json::json;
-use shae::{run, run_vm};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::thread;
 use shae::ast::Span;
-use shae::channel::{select_run, Channel, SelectOp, SelectOutcome};
+use shae::channel::{Channel, SelectOp, SelectOutcome, select_run};
 use shae::value::Value;
+use shae::{run, run_vm};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 #[test]
 fn test_unbuffered_rendezvous_direct_handover() {
@@ -315,13 +315,33 @@ order
 "#;
     let ast_res = run(script).expect("AST execution failed");
     let val_json = ast_res.to_json();
-    assert!(val_json.as_array().unwrap().contains(&json!("sender_finished")));
-    assert!(val_json.as_array().unwrap().contains(&json!("receiver_got_rendezvous_data")));
+    assert!(
+        val_json
+            .as_array()
+            .unwrap()
+            .contains(&json!("sender_finished"))
+    );
+    assert!(
+        val_json
+            .as_array()
+            .unwrap()
+            .contains(&json!("receiver_got_rendezvous_data"))
+    );
 
     let vm_res = run_vm(script).expect("VM execution failed");
     let vm_json = vm_res.to_json();
-    assert!(vm_json.as_array().unwrap().contains(&json!("sender_finished")));
-    assert!(vm_json.as_array().unwrap().contains(&json!("receiver_got_rendezvous_data")));
+    assert!(
+        vm_json
+            .as_array()
+            .unwrap()
+            .contains(&json!("sender_finished"))
+    );
+    assert!(
+        vm_json
+            .as_array()
+            .unwrap()
+            .contains(&json!("receiver_got_rendezvous_data"))
+    );
 }
 
 #[test]
@@ -386,7 +406,6 @@ winner
     let vm_res = run_vm(script).expect("VM execution failed");
     assert_eq!(vm_res.to_json(), json!("fast"));
 }
-
 
 #[test]
 fn test_concurrent_ping_pong_select_deadlock_free() {
@@ -495,7 +514,6 @@ fn test_select_send_typed_channel_mismatch_fails() {
     assert!(vm_res.is_err(), "Expected type error in VM select send");
 }
 
-
 #[test]
 fn test_concurrent_multi_sender_select_rendezvous() {
     let script = r#"
@@ -547,7 +565,6 @@ fn test_concurrent_multi_sender_select_rendezvous() {
     assert_eq!(vm_res.to_json(), json!([50, 50, 100]));
 }
 
-
 #[test]
 fn test_concurrent_mpmc_cross_traffic_select_rendezvous() {
     for _pass in 1..=5 {
@@ -561,10 +578,21 @@ fn test_concurrent_mpmc_cross_traffic_select_rendezvous() {
             receivers.push(thread::spawn(move || {
                 let dummy = Span::new(1, 1);
                 loop {
-                    let ops: Vec<SelectOp> = chans.iter().map(|ch| SelectOp::Recv { channel: ch.clone() }).collect();
+                    let ops: Vec<SelectOp> = chans
+                        .iter()
+                        .map(|ch| SelectOp::Recv {
+                            channel: ch.clone(),
+                        })
+                        .collect();
                     match select_run(&ops, false, dummy) {
-                        Ok(SelectOutcome::Success { received_value: Some(Value::Null), .. }) => break,
-                        Ok(SelectOutcome::Success { received_value: Some(_), .. }) => {
+                        Ok(SelectOutcome::Success {
+                            received_value: Some(Value::Null),
+                            ..
+                        }) => break,
+                        Ok(SelectOutcome::Success {
+                            received_value: Some(_),
+                            ..
+                        }) => {
                             tot.fetch_add(1, Ordering::SeqCst);
                         }
                         _ => {}
@@ -580,8 +608,14 @@ fn test_concurrent_mpmc_cross_traffic_select_rendezvous() {
                 let dummy = Span::new(1, 1);
                 for i in 0..100 {
                     let ops = vec![
-                        SelectOp::Send { channel: chans[s % 4].clone(), value: Value::Int(i) },
-                        SelectOp::Send { channel: chans[(s + 1) % 4].clone(), value: Value::Int(i) },
+                        SelectOp::Send {
+                            channel: chans[s % 4].clone(),
+                            value: Value::Int(i),
+                        },
+                        SelectOp::Send {
+                            channel: chans[(s + 1) % 4].clone(),
+                            value: Value::Int(i),
+                        },
                     ];
                     let _ = select_run(&ops, false, dummy).unwrap();
                 }

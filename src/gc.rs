@@ -245,21 +245,21 @@ impl GcHeap {
     }
 
     pub fn write_barrier(&mut self, parent: GcRef, child: &Value) {
-        if let Some(Some(parent_obj)) = self.objects.get(parent.0) {
-            if parent_obj.generation > 0 && self.is_young(child) {
-                self.remembered_set.insert(parent);
-            }
+        if let Some(Some(parent_obj)) = self.objects.get(parent.0)
+            && parent_obj.generation > 0
+            && self.is_young(child)
+        {
+            self.remembered_set.insert(parent);
         }
     }
 
     pub fn mark_ref(&mut self, r: GcRef, gray_stack: &mut Vec<GcRef>) {
-        if r.0 < self.objects.len() {
-            if let Some(ref mut obj) = self.objects[r.0] {
-                if !obj.is_marked {
-                    obj.is_marked = true;
-                    gray_stack.push(r);
-                }
-            }
+        if r.0 < self.objects.len()
+            && let Some(ref mut obj) = self.objects[r.0]
+            && !obj.is_marked
+        {
+            obj.is_marked = true;
+            gray_stack.push(r);
         }
     }
 
@@ -455,13 +455,13 @@ impl GcHeap {
                     | Value::GcClosure(child_ref)
                     | Value::GcString(child_ref)
                     | Value::GcInstance(child_ref) => {
-                        if child_ref.0 < self.objects.len() {
-                            if let Some(ref mut child_obj) = self.objects[child_ref.0] {
-                                if child_obj.generation == 0 && !child_obj.is_marked {
-                                    child_obj.is_marked = true;
-                                    gray_stack.push(child_ref);
-                                }
-                            }
+                        if child_ref.0 < self.objects.len()
+                            && let Some(ref mut child_obj) = self.objects[child_ref.0]
+                            && child_obj.generation == 0
+                            && !child_obj.is_marked
+                        {
+                            child_obj.is_marked = true;
+                            gray_stack.push(child_ref);
                         }
                     }
                     _ => {}
@@ -516,15 +516,15 @@ impl GcHeap {
         };
 
         self.remembered_set.retain(|rem_ref| {
-            if let Some(Some(obj)) = objects.get(rem_ref.0) {
-                if obj.generation > 0 {
-                    return match &obj.data {
-                        GcData::Array(arr) => arr.iter().any(&is_young),
-                        GcData::Map(map) => map.values().any(&is_young),
-                        GcData::Instance { fields, .. } => fields.values().any(&is_young),
-                        _ => false,
-                    };
-                }
+            if let Some(Some(obj)) = objects.get(rem_ref.0)
+                && obj.generation > 0
+            {
+                return match &obj.data {
+                    GcData::Array(arr) => arr.iter().any(&is_young),
+                    GcData::Map(map) => map.values().any(&is_young),
+                    GcData::Instance { fields, .. } => fields.values().any(&is_young),
+                    _ => false,
+                };
             }
             false
         });

@@ -125,7 +125,10 @@ let b = AtomicBool(false)
 b.store(true, "acq_rel")
 "#;
     assert!(run(script_acqrel).is_err(), "AcqRel store should fail");
-    assert!(run_vm(script_acqrel).is_err(), "VM AcqRel store should fail");
+    assert!(
+        run_vm(script_acqrel).is_err(),
+        "VM AcqRel store should fail"
+    );
 }
 
 #[test]
@@ -214,10 +217,16 @@ let v3 = b.load()
 [ok1, v1, ok2, v2, ok3, v3]
 "#;
     let ast_val = run(script).expect("AST execution failed");
-    assert_eq!(ast_val.to_json(), json!([true, true, false, true, true, false]));
+    assert_eq!(
+        ast_val.to_json(),
+        json!([true, true, false, true, true, false])
+    );
 
     let vm_val = run_vm(script).expect("VM execution failed");
-    assert_eq!(vm_val.to_json(), json!([true, true, false, true, true, false]));
+    assert_eq!(
+        vm_val.to_json(),
+        json!([true, true, false, true, true, false])
+    );
 }
 
 #[test]
@@ -349,13 +358,17 @@ let cas_ok = sync.cas(a, 250, 300, sync.SEQ_CST)
     let ast_val = run(script).expect("AST execution failed");
     assert_eq!(
         ast_val.to_json(),
-        json!(["seq_cst", "acquire", "release", "relaxed", "acq_rel", 200, 200, true, 300])
+        json!([
+            "seq_cst", "acquire", "release", "relaxed", "acq_rel", 200, 200, true, 300
+        ])
     );
 
     let vm_val = run_vm(script).expect("VM execution failed");
     assert_eq!(
         vm_val.to_json(),
-        json!(["seq_cst", "acquire", "release", "relaxed", "acq_rel", 200, 200, true, 300])
+        json!([
+            "seq_cst", "acquire", "release", "relaxed", "acq_rel", 200, 200, true, 300
+        ])
     );
 }
 

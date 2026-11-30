@@ -20,8 +20,12 @@ struct TempDir {
 
 impl TempDir {
     fn new(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("shae_test_reg_{}_{}", name, std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "shae_test_reg_{}_{}_{}",
+            name,
+            std::process::id(),
+            fastrand::u64(..)
+        ));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self { path }
@@ -34,9 +38,11 @@ impl Drop for TempDir {
     }
 }
 
+type RouteTable = Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>>;
+
 struct MockRegistry {
     url: String,
-    routes: Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>>,
+    routes: RouteTable,
     shutdown: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -47,8 +53,7 @@ impl MockRegistry {
         let port = listener.local_addr().unwrap().port();
         let url = format!("http://127.0.0.1:{}", port);
 
-        let routes: Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>> =
-            Arc::new(Mutex::new(BTreeMap::new()));
+        let routes: RouteTable = Arc::new(Mutex::new(BTreeMap::new()));
         let routes_clone = Arc::clone(&routes);
         let shutdown = Arc::new(AtomicBool::new(false));
         let shutdown_clone = Arc::clone(&shutdown);
@@ -61,9 +66,30 @@ impl MockRegistry {
             while !shutdown_clone.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let mut buf = [0u8; 4096];
-                        let n = stream.read(&mut buf).unwrap_or(0);
-                        let req_text = String::from_utf8_lossy(&buf[..n]);
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+
+                        let mut buf = Vec::new();
+                        let mut chunk = [0u8; 4096];
+                        loop {
+                            match stream.read(&mut chunk) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    buf.extend_from_slice(&chunk[..n]);
+                                    if buf.windows(4).any(|w| w == b"\r\n\r\n")
+                                        || buf.len() >= 65536
+                                    {
+                                        break;
+                                    }
+                                }
+                                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => {
+                                    continue;
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        let req_text = String::from_utf8_lossy(&buf);
 
                         let mut path = "/";
                         if let Some(first_line) = req_text.lines().next() {

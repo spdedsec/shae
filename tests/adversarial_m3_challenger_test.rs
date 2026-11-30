@@ -28,10 +28,10 @@ fn get_os_threads() -> Option<usize> {
         for line in status.lines() {
             if line.starts_with("Threads:") {
                 let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    if let Ok(count) = parts[1].parse::<usize>() {
-                        return Some(count);
-                    }
+                if parts.len() >= 2
+                    && let Ok(count) = parts[1].parse::<usize>()
+                {
+                    return Some(count);
                 }
             }
         }

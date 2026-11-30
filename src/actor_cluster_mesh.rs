@@ -179,11 +179,11 @@ impl ActorMigrationCoordinator {
     /// Returns None if buffered, or Some(current_node) if actor is ready.
     pub fn route_or_buffer(&self, actor_id: &str, message: Value) -> Option<String> {
         let mut migs = self.migrations.write().unwrap();
-        if let Some(record) = migs.get_mut(actor_id) {
-            if record.status == MigrationStatus::Migrating {
-                record.buffered_messages.push(message);
-                return None; // Message buffered!
-            }
+        if let Some(record) = migs.get_mut(actor_id)
+            && record.status == MigrationStatus::Migrating
+        {
+            record.buffered_messages.push(message);
+            return None; // Message buffered!
         }
 
         let table = self.routing_table.read().unwrap();
@@ -208,11 +208,18 @@ impl ActorMigrationCoordinator {
     }
 }
 
+impl Default for ActorMigrationCoordinator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // -----------------------------------------------------------------------------
 // Global Registry for Active Hash Rings & Migration Coordinators
 // -----------------------------------------------------------------------------
 
-static RING_REGISTRY: OnceLock<Mutex<HashMap<usize, Arc<RwLock<ConsistentHashRing>>>>> = OnceLock::new();
+static RING_REGISTRY: OnceLock<Mutex<HashMap<usize, Arc<RwLock<ConsistentHashRing>>>>> =
+    OnceLock::new();
 static NEXT_RING_ID: AtomicUsize = AtomicUsize::new(1);
 
 fn get_ring_registry() -> &'static Mutex<HashMap<usize, Arc<RwLock<ConsistentHashRing>>>> {
@@ -268,26 +275,32 @@ fn mesh_ring(_ev: &mut Evaluator, args: Vec<Value>, _span: Span) -> Result<Value
     };
 
     let mut ring = ConsistentHashRing::new(vnodes);
-    if args.len() > 1 {
-        if let Value::Array(a) = &args[1] {
-            let arr = a.read().unwrap();
-            for item in arr.iter() {
-                if let Value::String(s) = item {
-                    ring.add_node(s);
-                }
+    if args.len() > 1
+        && let Value::Array(a) = &args[1]
+    {
+        let arr = a.read().unwrap();
+        for item in arr.iter() {
+            if let Value::String(s) = item {
+                ring.add_node(s);
             }
         }
     }
 
     let handle = NEXT_RING_ID.fetch_add(1, Ordering::SeqCst);
-    get_ring_registry().lock().unwrap().insert(handle, Arc::new(RwLock::new(ring)));
+    get_ring_registry()
+        .lock()
+        .unwrap()
+        .insert(handle, Arc::new(RwLock::new(ring)));
 
     let mut map = IndexMap::new();
     map.insert("handle".to_string(), Value::Int(handle as i64));
     Ok(Value::Map(Arc::new(RwLock::new(map))))
 }
 
-fn get_ring_from_val(v: &Value, span: Span) -> Result<Arc<RwLock<ConsistentHashRing>>, RuntimeError> {
+fn get_ring_from_val(
+    v: &Value,
+    span: Span,
+) -> Result<Arc<RwLock<ConsistentHashRing>>, RuntimeError> {
     let handle = match v {
         Value::Int(i) => *i as usize,
         Value::Map(m) => {
@@ -318,7 +331,11 @@ fn mesh_ring_add(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Va
     Ok(Value::Bool(true))
 }
 
-fn mesh_ring_remove(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn mesh_ring_remove(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("mesh.ring_remove", 2, &args, span)?;
     let ring = get_ring_from_val(&args[0], span)?;
     let node_id = match &args[1] {
@@ -330,7 +347,11 @@ fn mesh_ring_remove(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result
     Ok(Value::Bool(true))
 }
 
-fn mesh_ring_get_node(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn mesh_ring_get_node(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("mesh.ring_get_node", 2, &args, span)?;
     let ring = get_ring_from_val(&args[0], span)?;
     let key = match &args[1] {
@@ -344,7 +365,11 @@ fn mesh_ring_get_node(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resu
     }
 }
 
-fn mesh_ring_get_replicas(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn mesh_ring_get_replicas(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("mesh.ring_get_replicas", 3, &args, span)?;
     let ring = get_ring_from_val(&args[0], span)?;
     let key = match &args[1] {
@@ -366,7 +391,11 @@ fn mesh_ring_get_replicas(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> 
     Ok(Value::Array(Arc::new(RwLock::new(replicas))))
 }
 
-fn mesh_start_migration(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn mesh_start_migration(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("mesh.start_migration", 4, &args, span)?;
     let actor_id = match &args[0] {
         Value::String(s) => s.as_str(),
@@ -386,7 +415,11 @@ fn mesh_start_migration(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Re
     Ok(Value::Bool(true))
 }
 
-fn mesh_route_message(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn mesh_route_message(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("mesh.route_message", 2, &args, span)?;
     let actor_id = match &args[0] {
         Value::String(s) => s.as_str(),
@@ -409,7 +442,11 @@ fn mesh_route_message(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Resu
     }
 }
 
-fn mesh_complete_migration(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn mesh_complete_migration(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("mesh.complete_migration", 1, &args, span)?;
     let actor_id = match &args[0] {
         Value::String(s) => s.as_str(),
@@ -422,7 +459,11 @@ fn mesh_complete_migration(_ev: &mut Evaluator, args: Vec<Value>, span: Span) ->
     }
 }
 
-fn mesh_get_actor_location(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value, RuntimeError> {
+fn mesh_get_actor_location(
+    _ev: &mut Evaluator,
+    args: Vec<Value>,
+    span: Span,
+) -> Result<Value, RuntimeError> {
     expect_args("mesh.get_actor_location", 1, &args, span)?;
     let actor_id = match &args[0] {
         Value::String(s) => s.as_str(),
@@ -466,7 +507,12 @@ mod tests {
         let coord = ActorMigrationCoordinator::new();
 
         // Start migration of actor 'cart_42' from node_A to node_B
-        coord.start_migration("cart_42", "node_A", "node_B", Value::String("snapshot_data".into()));
+        coord.start_migration(
+            "cart_42",
+            "node_A",
+            "node_B",
+            Value::String("snapshot_data".into()),
+        );
 
         // Message sent while migrating should be buffered (returns None)
         let route1 = coord.route_or_buffer("cart_42", Value::String("msg1".into()));
@@ -475,7 +521,9 @@ mod tests {
         assert!(route2.is_none());
 
         // Complete migration on node_B -> flushes buffered messages
-        let flushed = coord.complete_migration("cart_42").expect("migration record exists");
+        let flushed = coord
+            .complete_migration("cart_42")
+            .expect("migration record exists");
         assert_eq!(flushed.len(), 2);
         assert_eq!(flushed[0], Value::String("msg1".into()));
         assert_eq!(flushed[1], Value::String("msg2".into()));

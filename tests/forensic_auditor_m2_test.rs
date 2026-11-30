@@ -24,10 +24,10 @@ fn test_forensic_temporary_restart_policy_never_restarts() {
     let factory = Arc::new(move || {
         fc.fetch_add(1, Ordering::SeqCst);
         Ok(ActorRef::spawn_fn(|msg| {
-            if let Value::String(s) = msg {
-                if s == "crash" {
-                    return Err("deliberate temp crash".into());
-                }
+            if let Value::String(s) = msg
+                && s == "crash"
+            {
+                return Err("deliberate temp crash".into());
             }
             Ok(Value::Null)
         }))
@@ -78,10 +78,10 @@ fn test_forensic_transient_restart_policy_normal_exit_vs_crash() {
     let factory = Arc::new(move || {
         fc.fetch_add(1, Ordering::SeqCst);
         Ok(ActorRef::spawn_fn(|msg| {
-            if let Value::String(s) = msg {
-                if s == "crash" {
-                    return Err("deliberate crash".into());
-                }
+            if let Value::String(s) = msg
+                && s == "crash"
+            {
+                return Err("deliberate crash".into());
             }
             Ok(Value::Null)
         }))
@@ -101,13 +101,13 @@ fn test_forensic_transient_restart_policy_normal_exit_vs_crash() {
 
     let mut restarted = false;
     for _ in 0..100 {
-        if factory_count.load(Ordering::SeqCst) > 1 {
-            if let Some(c) = sup.get_child("transient_worker") {
-                if c.is_alive() && !Arc::ptr_eq(&c, &child) {
-                    restarted = true;
-                    break;
-                }
-            }
+        if factory_count.load(Ordering::SeqCst) > 1
+            && let Some(c) = sup.get_child("transient_worker")
+            && c.is_alive()
+            && !Arc::ptr_eq(&c, &child)
+        {
+            restarted = true;
+            break;
         }
         thread::sleep(Duration::from_millis(15));
     }
@@ -153,11 +153,12 @@ fn test_forensic_permanent_restart_policy_restarts_on_normal_stop() {
     // Supervisor must restart permanent child even on normal stop
     let mut restarted = false;
     for _ in 0..100 {
-        if let Some(c) = sup.get_child("perm_worker") {
-            if c.is_alive() && !Arc::ptr_eq(&c, &child) {
-                restarted = true;
-                break;
-            }
+        if let Some(c) = sup.get_child("perm_worker")
+            && c.is_alive()
+            && !Arc::ptr_eq(&c, &child)
+        {
+            restarted = true;
+            break;
         }
         thread::sleep(Duration::from_millis(15));
     }
@@ -180,10 +181,10 @@ fn test_forensic_rate_limiter_window_eviction() {
     };
 
     let spec = ChildSpec::from_fn("spaced_worker", |msg| {
-        if let Value::String(s) = msg {
-            if s == "crash" {
-                return Err("crash".into());
-            }
+        if let Value::String(s) = msg
+            && s == "crash"
+        {
+            return Err("crash".into());
         }
         Ok(Value::Null)
     });
@@ -200,11 +201,12 @@ fn test_forensic_rate_limiter_window_eviction() {
     // Wait until restarted
     let mut c2 = None;
     for _ in 0..50 {
-        if let Some(c) = sup.get_child("spaced_worker") {
-            if c.is_alive() && !Arc::ptr_eq(&c, &c1) {
-                c2 = Some(c);
-                break;
-            }
+        if let Some(c) = sup.get_child("spaced_worker")
+            && c.is_alive()
+            && !Arc::ptr_eq(&c, &c1)
+        {
+            c2 = Some(c);
+            break;
         }
         thread::sleep(Duration::from_millis(10));
     }
@@ -223,11 +225,12 @@ fn test_forensic_rate_limiter_window_eviction() {
 
     let mut c3 = None;
     for _ in 0..50 {
-        if let Some(c) = sup.get_child("spaced_worker") {
-            if c.is_alive() && !Arc::ptr_eq(&c, &c2) {
-                c3 = Some(c);
-                break;
-            }
+        if let Some(c) = sup.get_child("spaced_worker")
+            && c.is_alive()
+            && !Arc::ptr_eq(&c, &c2)
+        {
+            c3 = Some(c);
+            break;
         }
         thread::sleep(Duration::from_millis(10));
     }
@@ -324,20 +327,19 @@ fn test_forensic_all_for_one_state_reset_cascade() {
             sup.get_child("w1"),
             sup.get_child("w2"),
             sup.get_child("w3"),
-        ) {
-            if !Arc::ptr_eq(&w1, &w1_0) && !Arc::ptr_eq(&w2, &w2_0) && !Arc::ptr_eq(&w3, &w3_0) {
-                if w1.is_alive() && w2.is_alive() && w3.is_alive() {
-                    let s1 = w1.ask(Value::Int(0), Some(Duration::from_millis(50)));
-                    let s2 = w2.ask(Value::Int(0), Some(Duration::from_millis(50)));
-                    let s3 = w3.ask(Value::Int(0), Some(Duration::from_millis(50)));
-                    if s1 == Ok(Value::Int(10))
-                        && s2 == Ok(Value::Int(20))
-                        && s3 == Ok(Value::Int(30))
-                    {
-                        all_restarted = true;
-                        break;
-                    }
-                }
+        ) && !Arc::ptr_eq(&w1, &w1_0)
+            && !Arc::ptr_eq(&w2, &w2_0)
+            && !Arc::ptr_eq(&w3, &w3_0)
+            && w1.is_alive()
+            && w2.is_alive()
+            && w3.is_alive()
+        {
+            let s1 = w1.ask(Value::Int(0), Some(Duration::from_millis(50)));
+            let s2 = w2.ask(Value::Int(0), Some(Duration::from_millis(50)));
+            let s3 = w3.ask(Value::Int(0), Some(Duration::from_millis(50)));
+            if s1 == Ok(Value::Int(10)) && s2 == Ok(Value::Int(20)) && s3 == Ok(Value::Int(30)) {
+                all_restarted = true;
+                break;
             }
         }
         thread::sleep(Duration::from_millis(15));

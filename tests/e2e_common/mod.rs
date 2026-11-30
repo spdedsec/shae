@@ -211,11 +211,8 @@ pub fn parse_dap_responses(output: &[u8]) -> Vec<serde_json::Value> {
             let len: usize = header
                 .lines()
                 .find_map(|l| {
-                    if l.starts_with("Content-Length:") {
-                        l["Content-Length:".len()..].trim().parse().ok()
-                    } else {
-                        None
-                    }
+                    l.strip_prefix("Content-Length:")
+                        .and_then(|rest| rest.trim().parse().ok())
                 })
                 .expect("Valid Content-Length header");
             let body_start = cursor + header_end + 4;
@@ -235,9 +232,11 @@ pub fn parse_dap_responses(output: &[u8]) -> Vec<serde_json::Value> {
     responses
 }
 
+type RouteTable = Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>>;
+
 pub struct MockRegistry {
     pub url: String,
-    routes: Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>>,
+    routes: RouteTable,
     shutdown: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -248,8 +247,7 @@ impl MockRegistry {
         let port = listener.local_addr().unwrap().port();
         let url = format!("http://127.0.0.1:{}", port);
 
-        let routes: Arc<Mutex<BTreeMap<String, (u16, String, Vec<u8>)>>> =
-            Arc::new(Mutex::new(BTreeMap::new()));
+        let routes: RouteTable = Arc::new(Mutex::new(BTreeMap::new()));
         let shutdown = Arc::new(AtomicBool::new(false));
 
         let r_clone = Arc::clone(&routes);
@@ -260,41 +258,62 @@ impl MockRegistry {
             while !s_clone.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let mut buf = [0u8; 8192];
-                        if let Ok(n) = stream.read(&mut buf) {
-                            if n > 0 {
-                                let req = String::from_utf8_lossy(&buf[..n]);
-                                let mut lines = req.lines();
-                                let req_line = lines.next().unwrap_or("");
-                                let mut parts = req_line.split_whitespace();
-                                let method = parts.next().unwrap_or("GET");
-                                let path = parts.next().unwrap_or("/");
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
-                                let route_key = format!("{} {}", method, path);
-                                let routes_guard = r_clone.lock().unwrap();
-                                if let Some((code, mime, body)) = routes_guard.get(&route_key) {
-                                    let resp = format!(
-                                        "HTTP/1.1 {} OK
+                        let mut buf = Vec::new();
+                        let mut chunk = [0u8; 4096];
+                        loop {
+                            match stream.read(&mut chunk) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    buf.extend_from_slice(&chunk[..n]);
+                                    if buf.windows(4).any(|w| w == b"\r\n\r\n")
+                                        || buf.len() >= 65536
+                                    {
+                                        break;
+                                    }
+                                }
+                                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => {
+                                    continue;
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        if !buf.is_empty() {
+                            let req = String::from_utf8_lossy(&buf);
+                            let mut lines = req.lines();
+                            let req_line = lines.next().unwrap_or("");
+                            let mut parts = req_line.split_whitespace();
+                            let method = parts.next().unwrap_or("GET");
+                            let path = parts.next().unwrap_or("/");
+
+                            let route_key = format!("{} {}", method, path);
+                            let routes_guard = r_clone.lock().unwrap();
+                            if let Some((code, mime, body)) = routes_guard.get(&route_key) {
+                                let resp = format!(
+                                    "HTTP/1.1 {} OK
 Content-Type: {}
 Content-Length: {}
 Connection: close
 
 ",
-                                        code,
-                                        mime,
-                                        body.len()
-                                    );
-                                    let _ = stream.write_all(resp.as_bytes());
-                                    let _ = stream.write_all(body);
-                                } else {
-                                    let not_found = b"HTTP/1.1 404 Not Found
+                                    code,
+                                    mime,
+                                    body.len()
+                                );
+                                let _ = stream.write_all(resp.as_bytes());
+                                let _ = stream.write_all(body);
+                            } else {
+                                let not_found = b"HTTP/1.1 404 Not Found
 Content-Length: 0
 Connection: close
 
 ";
-                                    let _ = stream.write_all(not_found);
-                                }
+                                let _ = stream.write_all(not_found);
                             }
+                            let _ = stream.flush();
                         }
                     }
                     Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {

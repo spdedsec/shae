@@ -26,7 +26,11 @@ fn test_render3d_procedural_primitives_and_obj_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "render3d primitives script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "render3d primitives script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -54,7 +58,11 @@ fn test_render3d_depth_buffering_and_occlusion_in_shae() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "render3d depth buffer script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "render3d depth buffer script failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]
@@ -83,5 +91,9 @@ fn test_render3d_full_pipeline_projection_and_mesh_raster() {
     "#;
 
     let res = run_vm(script);
-    assert!(res.is_ok(), "render3d full pipeline script failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "render3d full pipeline script failed: {:?}",
+        res.err()
+    );
 }

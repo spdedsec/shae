@@ -2,10 +2,10 @@ pub mod actor;
 pub mod actor_cluster;
 pub mod actor_cluster_gossip;
 pub mod actor_cluster_mesh;
-pub mod raft;
 pub mod ast;
 pub mod async_rt;
 pub mod audio;
+pub mod audio_spatial;
 pub mod bench;
 pub mod buffer;
 pub mod builtins;
@@ -24,6 +24,7 @@ pub mod fmt;
 pub mod font;
 pub mod font_8x8;
 pub mod gc;
+pub mod gpu;
 pub mod gui;
 pub mod ide;
 pub mod io_mod;
@@ -35,23 +36,22 @@ pub mod llvm;
 pub mod lsp;
 pub mod math;
 pub mod math3d;
-pub mod render3d;
-pub mod gpu;
-pub mod audio_spatial;
-pub mod storage_wal;
-pub mod storage_lsm;
-pub mod storage_columnar;
 pub mod opcode;
 pub mod parser;
 pub mod physics;
 pub mod pkg;
 pub mod profiler;
+pub mod raft;
 pub mod random;
+pub mod render3d;
 pub mod repl;
 pub mod scaffold;
 pub mod scheduler;
 pub mod sqlite;
 pub mod stdlib;
+pub mod storage_columnar;
+pub mod storage_lsm;
+pub mod storage_wal;
 pub mod suggest;
 pub mod sync;
 pub mod test_runner;
@@ -64,8 +64,8 @@ pub mod value;
 pub mod vm;
 pub mod wasm;
 pub mod web_http;
-pub mod web_vdom;
 pub mod web_ssr;
+pub mod web_vdom;
 pub mod ws;
 
 use thiserror::Error;
@@ -180,7 +180,7 @@ pub fn run_file_vm<P: AsRef<std::path::Path>>(path: P) -> Result<value::Value, S
     })?;
 
     let chunk = if bytes.starts_with(crate::chunk::BYTECODE_MAGIC)
-        || path_ref.extension().map_or(false, |ext| ext == "shaec")
+        || path_ref.extension().is_some_and(|ext| ext == "shaec")
     {
         chunk::Chunk::from_bytes(&bytes).map_err(|e| {
             eval::RuntimeError::new(format!(
@@ -227,7 +227,7 @@ pub fn run_file_jit<P: AsRef<std::path::Path>>(path: P) -> Result<value::Value, 
     })?;
 
     let chunk = if bytes.starts_with(crate::chunk::BYTECODE_MAGIC)
-        || path_ref.extension().map_or(false, |ext| ext == "shaec")
+        || path_ref.extension().is_some_and(|ext| ext == "shaec")
     {
         chunk::Chunk::from_bytes(&bytes).map_err(|e| {
             eval::RuntimeError::new(format!(

@@ -22,7 +22,10 @@ impl TaskHandle {
         }
     }
 
-    pub fn join(self) -> Result<Result<Value, crate::eval::RuntimeError>, Box<dyn std::any::Any + Send + 'static>> {
+    pub fn join(
+        self,
+    ) -> Result<Result<Value, crate::eval::RuntimeError>, Box<dyn std::any::Any + Send + 'static>>
+    {
         match self {
             TaskHandle::Thread(h) => h.join(),
             TaskHandle::Async(s) => {
@@ -116,7 +119,6 @@ use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
-
 
 pub type BuiltinFn =
     fn(&mut Evaluator, Vec<Value>, crate::ast::Span) -> Result<Value, RuntimeError>;

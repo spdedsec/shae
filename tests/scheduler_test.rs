@@ -10,15 +10,17 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+static SERIAL_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 fn get_os_thread_count() -> Option<usize> {
     if let Ok(status) = fs::read_to_string("/proc/self/status") {
         for line in status.lines() {
             if line.starts_with("Threads:") {
                 let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    if let Ok(count) = parts[1].parse::<usize>() {
-                        return Some(count);
-                    }
+                if parts.len() >= 2
+                    && let Ok(count) = parts[1].parse::<usize>()
+                {
+                    return Some(count);
                 }
             }
         }
@@ -30,6 +32,7 @@ fn get_os_thread_count() -> Option<usize> {
 /// Verifies high actor density with bounded OS thread footprint (<30 threads).
 #[test]
 fn test_high_density_10k_actors_bounded_threads() {
+    let _serial_guard = SERIAL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let sched = global_scheduler();
     let num_workers = sched.worker_count();
     println!("Scheduler running with {} worker threads", num_workers);
@@ -79,7 +82,9 @@ fn test_high_density_10k_actors_bounded_threads() {
 
     // Send a message to each actor
     for (i, actor) in &actors {
-        actor.send(Value::Int(*i as i64)).expect("Send should succeed");
+        actor
+            .send(Value::Int(*i as i64))
+            .expect("Send should succeed");
     }
 
     // Wait for all 10,000 actors to process their message
@@ -172,6 +177,7 @@ fn test_multicore_load_balancing() {
 /// Verifies no race conditions, no lost updates, and strict sequential consistency.
 #[test]
 fn test_single_writer_serial_consistency() {
+    let _serial_guard = SERIAL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     const NUM_ACTORS: usize = 10;
     const THREADS_PER_ACTOR: usize = 10;
     const INCS_PER_THREAD: usize = 100;

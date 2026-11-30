@@ -22,10 +22,18 @@ fn test_ssr_template_and_escaping_dual_engine() {
     "#;
 
     let r_ast = run(script);
-    assert!(r_ast.is_ok(), "AST SSR template test failed: {:?}", r_ast.err());
+    assert!(
+        r_ast.is_ok(),
+        "AST SSR template test failed: {:?}",
+        r_ast.err()
+    );
 
     let r_vm = run_vm(script);
-    assert!(r_vm.is_ok(), "VM SSR template test failed: {:?}", r_vm.err());
+    assert!(
+        r_vm.is_ok(),
+        "VM SSR template test failed: {:?}",
+        r_vm.err()
+    );
 }
 
 #[test]
@@ -67,10 +75,18 @@ fn test_ssr_vdom_document_hydration_and_streaming_dual_engine() {
     "#;
 
     let r_ast = run(script);
-    assert!(r_ast.is_ok(), "AST SSR document/stream test failed: {:?}", r_ast.err());
+    assert!(
+        r_ast.is_ok(),
+        "AST SSR document/stream test failed: {:?}",
+        r_ast.err()
+    );
 
     let r_vm = run_vm(script);
-    assert!(r_vm.is_ok(), "VM SSR document/stream test failed: {:?}", r_vm.err());
+    assert!(
+        r_vm.is_ok(),
+        "VM SSR document/stream test failed: {:?}",
+        r_vm.err()
+    );
 }
 
 #[test]
@@ -114,8 +130,16 @@ fn test_option6_fullstack_http_vdom_ssr_end_to_end() {
     "#;
 
     let r_ast = run(script);
-    assert!(r_ast.is_ok(), "AST fullstack HTTP+VDOM+SSR failed: {:?}", r_ast.err());
+    assert!(
+        r_ast.is_ok(),
+        "AST fullstack HTTP+VDOM+SSR failed: {:?}",
+        r_ast.err()
+    );
 
     let r_vm = run_vm(script);
-    assert!(r_vm.is_ok(), "VM fullstack HTTP+VDOM+SSR failed: {:?}", r_vm.err());
+    assert!(
+        r_vm.is_ok(),
+        "VM fullstack HTTP+VDOM+SSR failed: {:?}",
+        r_vm.err()
+    );
 }

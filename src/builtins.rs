@@ -847,6 +847,7 @@ fn parse_query_params(query: &str) -> IndexMap<String, Value> {
     map
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dispatch_request(
     ev: &mut Evaluator,
     handler: &Value,
@@ -869,10 +870,10 @@ fn dispatch_request(
                         (None, route_pattern.as_str())
                     };
 
-                if let Some(exp_m) = expected_method {
-                    if exp_m != method {
-                        continue;
-                    }
+                if let Some(exp_m) = expected_method
+                    && exp_m != method
+                {
+                    continue;
                 }
 
                 if let Some(params) = match_route_pattern(path_pattern, path) {
@@ -1496,7 +1497,9 @@ pub fn builtin_timer(
     let ms = match args[0] {
         Value::Int(n) => {
             if n < 0 {
-                return Err(RuntimeError::new("timer duration must be non-negative".into()).at(span));
+                return Err(
+                    RuntimeError::new("timer duration must be non-negative".into()).at(span),
+                );
             }
             n
         }

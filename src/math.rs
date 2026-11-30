@@ -100,8 +100,7 @@ pub fn math_pow(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Val
     let exp = to_f64(&args[1], "math.pow", span)?;
     if matches!(&args[0], Value::Int(_))
         && matches!(&args[1], Value::Int(_))
-        && exp >= 0.0
-        && exp <= 30.0
+        && (0.0..=30.0).contains(&exp)
     {
         Ok(Value::Int((base as i64).pow(exp as u32)))
     } else {

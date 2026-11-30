@@ -36,10 +36,10 @@ fn get_os_thread_count() -> Option<usize> {
         for line in status.lines() {
             if line.starts_with("Threads:") {
                 let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    if let Ok(count) = parts[1].parse::<usize>() {
-                        return Some(count);
-                    }
+                if parts.len() >= 2
+                    && let Ok(count) = parts[1].parse::<usize>()
+                {
+                    return Some(count);
                 }
             }
         }
@@ -96,14 +96,14 @@ fn test_stress_thread_count_stability_across_supervision_cycles() {
                 let child_id = format!("{}_w{}", sup_id, w_idx);
                 // Wait for worker to be alive and crash it
                 for _ in 0..100 {
-                    if let Some(child) = sup.get_child(&child_id) {
-                        if child.is_alive() {
-                            let _ = child.ask(
-                                Value::String("crash".into()),
-                                Some(Duration::from_millis(50)),
-                            );
-                            break;
-                        }
+                    if let Some(child) = sup.get_child(&child_id)
+                        && child.is_alive()
+                    {
+                        let _ = child.ask(
+                            Value::String("crash".into()),
+                            Some(Duration::from_millis(50)),
+                        );
+                        break;
                     }
                     thread::sleep(Duration::from_millis(5));
                 }
@@ -182,14 +182,13 @@ fn test_stress_rapid_crashing_one_for_one_hundreds_of_restarts() {
         let mut crashed = false;
 
         for _ in 0..100 {
-            if let Some(child_a) = sup.get_child(&child_a_id) {
-                if child_a.is_alive() {
-                    let res =
-                        child_a.ask(Value::String("die".into()), Some(Duration::from_millis(50)));
-                    if res.is_err() {
-                        crashed = true;
-                        break;
-                    }
+            if let Some(child_a) = sup.get_child(&child_a_id)
+                && child_a.is_alive()
+            {
+                let res = child_a.ask(Value::String("die".into()), Some(Duration::from_millis(50)));
+                if res.is_err() {
+                    crashed = true;
+                    break;
                 }
             }
             thread::sleep(Duration::from_millis(5));
@@ -200,16 +199,14 @@ fn test_stress_rapid_crashing_one_for_one_hundreds_of_restarts() {
         // Wait for supervisor to restart Worker A
         let mut restarted = false;
         for _ in 0..100 {
-            if let Some(child_a) = sup.get_child(&child_a_id) {
-                if child_a.is_alive() {
-                    if let Ok(st) = child_a.ask(Value::Int(0), Some(Duration::from_millis(50))) {
-                        if st == Value::Int(0) {
-                            restarted = true;
-                            successful_restarts += 1;
-                            break;
-                        }
-                    }
-                }
+            if let Some(child_a) = sup.get_child(&child_a_id)
+                && child_a.is_alive()
+                && let Ok(st) = child_a.ask(Value::Int(0), Some(Duration::from_millis(50)))
+                && st == Value::Int(0)
+            {
+                restarted = true;
+                successful_restarts += 1;
+                break;
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -297,26 +294,27 @@ fn test_stress_rapid_crashing_all_for_one_sibling_cascades() {
     for cycle in 0..TOTAL_CYCLES {
         // Mutate states of w2 and w3 before crash
         for _ in 0..50 {
-            if let (Some(w2), Some(w3)) = (sup.get_child(&w2_id), sup.get_child(&w3_id)) {
-                if w2.is_alive() && w3.is_alive() {
-                    let _ = w2.send(Value::Int(5));
-                    let _ = w3.send(Value::Int(5));
-                    break;
-                }
+            if let (Some(w2), Some(w3)) = (sup.get_child(&w2_id), sup.get_child(&w3_id))
+                && w2.is_alive()
+                && w3.is_alive()
+            {
+                let _ = w2.send(Value::Int(5));
+                let _ = w3.send(Value::Int(5));
+                break;
             }
             thread::sleep(Duration::from_millis(5));
         }
 
         // Crash w1
         for _ in 0..50 {
-            if let Some(w1) = sup.get_child(&w1_id) {
-                if w1.is_alive() {
-                    let _ = w1.ask(
-                        Value::String("fail".into()),
-                        Some(Duration::from_millis(50)),
-                    );
-                    break;
-                }
+            if let Some(w1) = sup.get_child(&w1_id)
+                && w1.is_alive()
+            {
+                let _ = w1.ask(
+                    Value::String("fail".into()),
+                    Some(Duration::from_millis(50)),
+                );
+                break;
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -328,19 +326,20 @@ fn test_stress_rapid_crashing_all_for_one_sibling_cascades() {
                 sup.get_child(&w1_id),
                 sup.get_child(&w2_id),
                 sup.get_child(&w3_id),
-            ) {
-                if w1.is_alive() && w2.is_alive() && w3.is_alive() {
-                    if let (Ok(s1), Ok(s2), Ok(s3)) = (
-                        w1.ask(Value::Int(0), Some(Duration::from_millis(50))),
-                        w2.ask(Value::Int(0), Some(Duration::from_millis(50))),
-                        w3.ask(Value::Int(0), Some(Duration::from_millis(50))),
-                    ) {
-                        if s1 == Value::Int(10) && s2 == Value::Int(20) && s3 == Value::Int(30) {
-                            restored = true;
-                            break;
-                        }
-                    }
-                }
+            ) && w1.is_alive()
+                && w2.is_alive()
+                && w3.is_alive()
+                && let (Ok(s1), Ok(s2), Ok(s3)) = (
+                    w1.ask(Value::Int(0), Some(Duration::from_millis(50))),
+                    w2.ask(Value::Int(0), Some(Duration::from_millis(50))),
+                    w3.ask(Value::Int(0), Some(Duration::from_millis(50))),
+                )
+                && s1 == Value::Int(10)
+                && s2 == Value::Int(20)
+                && s3 == Value::Int(30)
+            {
+                restored = true;
+                break;
             }
             thread::sleep(Duration::from_millis(10));
         }
@@ -438,11 +437,11 @@ fn test_stress_concurrent_client_requests_during_continuous_restarts() {
 
     let chaos_handle = thread::spawn(move || {
         while chaos_running.load(Ordering::Relaxed) {
-            if let Some(child) = chaos_sup.get_child(&chaos_wid) {
-                if child.is_alive() {
-                    let _ = child.send(Value::String("kill".into()));
-                    chaos_kill_clone.fetch_add(1, Ordering::Relaxed);
-                }
+            if let Some(child) = chaos_sup.get_child(&chaos_wid)
+                && child.is_alive()
+            {
+                let _ = child.send(Value::String("kill".into()));
+                chaos_kill_clone.fetch_add(1, Ordering::Relaxed);
             }
             thread::sleep(Duration::from_millis(15));
         }
@@ -501,10 +500,10 @@ fn test_stress_sliding_window_rate_limiting_exact_boundary() {
     };
 
     let spec = ChildSpec::from_fn(format!("{}_worker", sup_id), |msg| {
-        if let Value::String(ref s) = msg {
-            if s == "crash" {
-                return Err("Crash loop message".into());
-            }
+        if let Value::String(ref s) = msg
+            && s == "crash"
+        {
+            return Err("Crash loop message".into());
         }
         Ok(Value::Null)
     });
@@ -516,14 +515,14 @@ fn test_stress_sliding_window_rate_limiting_exact_boundary() {
     // Phase 1: Induce 3 crashes (strictly less than max_restarts = 4)
     for _ in 0..3 {
         for _ in 0..50 {
-            if let Some(child) = sup.get_child(&wid) {
-                if child.is_alive() {
-                    let _ = child.ask(
-                        Value::String("crash".into()),
-                        Some(Duration::from_millis(50)),
-                    );
-                    break;
-                }
+            if let Some(child) = sup.get_child(&wid)
+                && child.is_alive()
+            {
+                let _ = child.ask(
+                    Value::String("crash".into()),
+                    Some(Duration::from_millis(50)),
+                );
+                break;
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -542,14 +541,14 @@ fn test_stress_sliding_window_rate_limiting_exact_boundary() {
     // Phase 3: Induce 3 more crashes! Since previous 3 expired from window, supervisor must remain alive!
     for _ in 0..3 {
         for _ in 0..50 {
-            if let Some(child) = sup.get_child(&wid) {
-                if child.is_alive() {
-                    let _ = child.ask(
-                        Value::String("crash".into()),
-                        Some(Duration::from_millis(50)),
-                    );
-                    break;
-                }
+            if let Some(child) = sup.get_child(&wid)
+                && child.is_alive()
+            {
+                let _ = child.ask(
+                    Value::String("crash".into()),
+                    Some(Duration::from_millis(50)),
+                );
+                break;
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -564,14 +563,14 @@ fn test_stress_sliding_window_rate_limiting_exact_boundary() {
     // Phase 4: Now hit 2 more crashes within current window to exceed max_restarts (3 + 2 = 5 > 4)
     for _ in 0..2 {
         for _ in 0..50 {
-            if let Some(child) = sup.get_child(&wid) {
-                if child.is_alive() {
-                    let _ = child.ask(
-                        Value::String("crash".into()),
-                        Some(Duration::from_millis(50)),
-                    );
-                    break;
-                }
+            if let Some(child) = sup.get_child(&wid)
+                && child.is_alive()
+            {
+                let _ = child.ask(
+                    Value::String("crash".into()),
+                    Some(Duration::from_millis(50)),
+                );
+                break;
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -606,10 +605,10 @@ fn test_stress_sliding_window_zero_restart_threshold() {
     };
 
     let spec = ChildSpec::from_fn(format!("{}_worker", sup_id), |msg| {
-        if let Value::String(ref s) = msg {
-            if s == "die" {
-                return Err("Immediate fail".into());
-            }
+        if let Value::String(ref s) = msg
+            && s == "die"
+        {
+            return Err("Immediate fail".into());
         }
         Ok(Value::Null)
     });
@@ -740,7 +739,7 @@ fn test_stress_restart_child_semantics_and_leak_check() {
         child_id.clone(),
         Arc::new(move || {
             sc_clone.fetch_add(1, Ordering::SeqCst);
-            Ok(ActorRef::spawn_fn(|msg| Ok(msg)))
+            Ok(ActorRef::spawn_fn(Ok))
         }),
     );
 

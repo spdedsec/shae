@@ -138,7 +138,12 @@ fn greet(name) {
 
     // 2. Init consumer app and add git dependency
     let _ = pkg::init_project(&app_dir, Some("app")).unwrap();
-    let git_url = format!("file://{}", git_repo_dir.display());
+    let repo_slash = git_repo_dir.to_string_lossy().replace('\\', "/");
+    let git_url = if repo_slash.starts_with('/') {
+        format!("file://{}", repo_slash)
+    } else {
+        format!("file:///{}", repo_slash)
+    };
 
     let lock = pkg::add_dependency(&app_dir, "greeter", &git_url, None, None, None)
         .expect("add git dependency failed");

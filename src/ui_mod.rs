@@ -124,9 +124,9 @@ fn raw_text(win: &mut ShaeWindow, x: i64, y: i64, text: &str, color: u32, scale:
             continue;
         }
         let glyph = get_glyph_8x8(ch);
-        for row in 0..8 {
+        for (row, &glyph_bits) in glyph.iter().enumerate() {
             for col in 0..8 {
-                if (glyph[row] & (1 << col)) != 0 {
+                if (glyph_bits & (1 << col)) != 0 {
                     let px = cur_x + (col * scale) as i64;
                     let py = y + (row * scale) as i64;
                     raw_rect(win, px, py, scale as i64, scale as i64, color);
@@ -278,6 +278,7 @@ fn ui_slider(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
         && mouse_y >= y
         && mouse_y <= y + 24;
     if is_interacting {
+        #[allow(clippy::manual_clamp)]
         let t = ((mouse_x - x) as f64 / w as f64).max(0.0).min(1.0);
         current = min_val + t * (max_val - min_val);
     }
@@ -291,6 +292,7 @@ fn ui_slider(_ev: &mut Evaluator, args: Vec<Value>, span: Span) -> Result<Value,
     raw_rect_outline(win, x, track_y, w, track_h, 0x585B70, 1);
 
     // Draw filled portion
+    #[allow(clippy::manual_clamp)]
     let progress = if max_val > min_val {
         ((current - min_val) / (max_val - min_val))
             .max(0.0)
@@ -492,6 +494,7 @@ fn ui_progress_bar(
     let y = to_i64(&args[2]).unwrap_or(0);
     let w = to_i64(&args[3]).unwrap_or(100);
     let h = to_i64(&args[4]).unwrap_or(16);
+    #[allow(clippy::manual_clamp)]
     let progress = to_f64(&args[5]).unwrap_or(0.0).max(0.0).min(1.0);
     let fill_color = if args.len() > 6 {
         to_color(&args[6]).unwrap_or(0xA6E3A1)

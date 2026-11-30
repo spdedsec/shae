@@ -1,5 +1,5 @@
-use crate::debugger::{normalize_path, Breakpoint, DebugSession, DebugStepMode, StackFrameInfo};
-use serde_json::{json, Value as JsonValue};
+use crate::debugger::{Breakpoint, DebugSession, DebugStepMode, StackFrameInfo, normalize_path};
+use serde_json::{Value as JsonValue, json};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
@@ -129,10 +129,10 @@ impl<R: Read, W: Write> DapServer<R, W> {
                 break;
             }
 
-            if let Some(len_str) = trimmed.strip_prefix("Content-Length:") {
-                if let Ok(len) = len_str.trim().parse::<usize>() {
-                    content_length = Some(len);
-                }
+            if let Some(len_str) = trimmed.strip_prefix("Content-Length:")
+                && let Ok(len) = len_str.trim().parse::<usize>()
+            {
+                content_length = Some(len);
             }
         }
 
@@ -283,7 +283,7 @@ impl<R: Read, W: Write> DapServer<R, W> {
 
                 {
                     let frames = self.last_frames.lock().unwrap();
-                    if var_ref >= 10 && var_ref < 9000 {
+                    if (10..9000).contains(&var_ref) {
                         let frame_id = ((var_ref - 1) / 10) as usize;
                         if let Some(f) = frames.iter().find(|frame| frame.id == frame_id) {
                             for (name, val) in &f.locals {

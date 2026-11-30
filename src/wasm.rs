@@ -296,9 +296,7 @@ impl WasmCompiler {
         for func in &self.functions {
             type_sec.push(TYPE_FUNC);
             type_sec.extend_from_slice(&encode_u32_leb128(func.param_count as u32));
-            for _ in 0..func.param_count {
-                type_sec.push(TYPE_I64);
-            }
+            type_sec.extend(std::iter::repeat_n(TYPE_I64, func.param_count));
             type_sec.extend_from_slice(&encode_u32_leb128(1)); // 1 result
             type_sec.push(TYPE_I64);
         }
@@ -491,9 +489,7 @@ impl WasmRunner {
             cursor += clen;
             let _val_type = body[cursor];
             cursor += 1;
-            for _ in 0..count {
-                locals.push(0);
-            }
+            locals.resize(locals.len() + count as usize, 0);
         }
 
         let mut stack: Vec<i64> = Vec::new();

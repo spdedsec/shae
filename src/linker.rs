@@ -11,6 +11,7 @@ pub enum LinkFormat {
 }
 
 impl LinkFormat {
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "elf" | "elf64" | "linux" => Some(LinkFormat::Elf64),
@@ -64,21 +65,8 @@ impl NativeLinker {
             .map_err(|e| format!("Failed to serialize bundle payload: {}", e))?;
         let payload_len = payload.len() as u64;
 
-        let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Failed to locate current executable stub: {}", e))?;
-        let exe_path = if current_exe.to_string_lossy().contains("/deps/") {
-            let candidate = current_exe
-                .parent()
-                .and_then(|p| p.parent())
-                .map(|p| p.join("shae"));
-            if let Some(c) = candidate {
-                if c.exists() { c } else { current_exe }
-            } else {
-                current_exe
-            }
-        } else {
-            current_exe
-        };
+        let exe_path = crate::bundle::resolve_executable_stub()
+            .map_err(|e| format!("Failed to locate executable stub: {}", e))?;
         let exe_bytes = fs::read(&exe_path).map_err(|e| {
             format!(
                 "Failed to read executable stub '{}': {}",

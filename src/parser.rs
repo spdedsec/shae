@@ -296,14 +296,16 @@ impl Parser {
                     });
                 }
                 "var" | "const" | "int" | "float" | "string" | "auto" | "val" => {
-                    if let Some(next) = self.peek_next() {
-                        if matches!(next.token, Token::Ident(_)) {
-                            return Err(ParserError::Advice {
-                                advice: "In Shae, use 'let' to declare variables (e.g., 'let count = 0').".to_string(),
-                                line: cur.line,
-                                col: cur.col,
-                            });
-                        }
+                    if let Some(next) = self.peek_next()
+                        && matches!(next.token, Token::Ident(_))
+                    {
+                        return Err(ParserError::Advice {
+                            advice:
+                                "In Shae, use 'let' to declare variables (e.g., 'let count = 0')."
+                                    .to_string(),
+                            line: cur.line,
+                            col: cur.col,
+                        });
                     }
                 }
                 "elif" | "elsif" | "elseif" => {
@@ -402,7 +404,10 @@ impl Parser {
                         Token::Ident(s) => s,
                         _ => unreachable!(),
                     };
-                    self.consume(Token::Equals, "Expected '=' after identifier in select case.")?;
+                    self.consume(
+                        Token::Equals,
+                        "Expected '=' after identifier in select case.",
+                    )?;
                     self.consume(Token::LeftArrow, "Expected '<-' in select receive case.")?;
                     let ch_expr = self.parse_expression()?;
                     crate::ast::SelectCase::Recv {
@@ -414,25 +419,28 @@ impl Parser {
                 } else {
                     let expr = self.parse_expression()?;
                     match expr {
-                        Expr::ChanSend { channel, value, span } => {
-                            crate::ast::SelectCase::Send {
-                                channel: *channel,
-                                value: *value,
-                                body: Vec::new(),
-                                span,
-                            }
-                        }
-                        Expr::ChanRecv { channel, span } => {
-                            crate::ast::SelectCase::Recv {
-                                binding: None,
-                                channel: *channel,
-                                body: Vec::new(),
-                                span,
-                            }
-                        }
+                        Expr::ChanSend {
+                            channel,
+                            value,
+                            span,
+                        } => crate::ast::SelectCase::Send {
+                            channel: *channel,
+                            value: *value,
+                            body: Vec::new(),
+                            span,
+                        },
+                        Expr::ChanRecv { channel, span } => crate::ast::SelectCase::Recv {
+                            binding: None,
+                            channel: *channel,
+                            body: Vec::new(),
+                            span,
+                        },
                         other => {
                             return Err(ParserError::UnexpectedToken {
-                                message: format!("Expected channel send or receive operation in select case, got {:?}", other),
+                                message: format!(
+                                    "Expected channel send or receive operation in select case, got {:?}",
+                                    other
+                                ),
                                 line: case_tok.line,
                                 col: case_tok.col,
                             });
@@ -461,12 +469,28 @@ impl Parser {
                 };
 
                 let populated_case = match case_node {
-                    crate::ast::SelectCase::Recv { binding, channel, span, .. } => {
-                        crate::ast::SelectCase::Recv { binding, channel, body, span }
-                    }
-                    crate::ast::SelectCase::Send { channel, value, span, .. } => {
-                        crate::ast::SelectCase::Send { channel, value, body, span }
-                    }
+                    crate::ast::SelectCase::Recv {
+                        binding,
+                        channel,
+                        span,
+                        ..
+                    } => crate::ast::SelectCase::Recv {
+                        binding,
+                        channel,
+                        body,
+                        span,
+                    },
+                    crate::ast::SelectCase::Send {
+                        channel,
+                        value,
+                        span,
+                        ..
+                    } => crate::ast::SelectCase::Send {
+                        channel,
+                        value,
+                        body,
+                        span,
+                    },
                 };
                 cases.push(populated_case);
                 self.match_token(Token::Comma);
@@ -924,6 +948,7 @@ impl Parser {
         })
     }
 
+    #[allow(clippy::type_complexity)]
     fn parse_function_body(
         &mut self,
     ) -> Result<(Vec<Param>, Option<TypeAnnotation>, Vec<Stmt>), ParserError> {
@@ -1447,7 +1472,12 @@ impl Parser {
                     col: cur.col,
                 },
             })
-        } else if let Expr::ChanSend { channel, value, span } = expr {
+        } else if let Expr::ChanSend {
+            channel,
+            value,
+            span,
+        } = expr
+        {
             self.end_statement()?;
             Ok(Stmt {
                 kind: StmtKind::ChanSend {
@@ -2010,12 +2040,23 @@ impl Parser {
                     let _inner = self.parse_type_annotation()?;
                     self.consume(Token::Gt, "Expected '>' after channel type.")?;
                 }
-                Ok(Expr::Variable { name: "chan".into(), span })
+                Ok(Expr::Variable {
+                    name: "chan".into(),
+                    span,
+                })
             }
             Token::Select => {
                 let stmt = self.parse_select_statement(cur.line, cur.col)?;
-                if let StmtKind::Select { cases, default_body } = stmt.kind {
-                    Ok(Expr::Select { cases, default_body, span })
+                if let StmtKind::Select {
+                    cases,
+                    default_body,
+                } = stmt.kind
+                {
+                    Ok(Expr::Select {
+                        cases,
+                        default_body,
+                        span,
+                    })
                 } else {
                     unreachable!()
                 }
