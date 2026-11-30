@@ -1,8 +1,11 @@
 use shae::linker::NativeLinker;
 use shae::run_file;
 use shae::run_file_vm;
+#[cfg(target_os = "linux")]
 use std::fs;
-use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
+#[cfg(target_os = "linux")]
 use std::process::Command;
 
 fn run_with_large_stack<F: FnOnce() + Send + 'static>(f: F) {
@@ -72,31 +75,68 @@ fn test_native_linker_pe_headers_structure() {
     assert_eq!(u16::from_le_bytes(machine_bytes), 0x8664);
 }
 
+#[cfg(target_os = "linux")]
+struct TempDir {
+    path: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "shae_test_{}_{}_{}",
+            name,
+            std::process::id(),
+            fastrand::u64(..)
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("Failed to create temp dir");
+        Self { path }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
 #[test]
 #[cfg(target_os = "linux")]
 fn test_native_linker_standalone_execution() {
-    let test_src = "tests/test_native_app.shae";
-    let test_bin = "tests/test_native_app.bin";
+    let temp = TempDir::new("native_linker");
+    let test_src = temp.path.join("test_native_app.shae");
+    let test_bin = temp.path.join("test_native_app.bin");
 
     fs::write(
-        test_src,
+        &test_src,
         "let a = 120\nlet b = 80\nprint(\"Native Result: \" + str(a + b))\n",
     )
     .expect("Failed to write test source");
 
-    let bytes = NativeLinker::link_to_elf(Path::new(test_src), Path::new(test_bin), true)
+    let bytes = NativeLinker::link_to_elf(&test_src, &test_bin, true)
         .expect("NativeLinker::link_to_elf failed");
     assert!(bytes > 0);
 
     // Execute the standalone binary directly as an OS process!
-    let output = Command::new(format!("./{}", test_bin))
+    let output = Command::new(&test_bin)
         .output()
         .expect("Failed to execute native standalone binary");
 
-    assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("Native Result: 200"));
-
-    let _ = fs::remove_file(test_src);
-    let _ = fs::remove_file(test_bin);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "standalone binary failed (status: {:?})\nstdout:\n{}\nstderr:\n{}",
+        output.status,
+        stdout,
+        stderr
+    );
+    assert!(
+        stdout.contains("Native Result: 200"),
+        "unexpected stdout:\n{}\nstderr:\n{}",
+        stdout,
+        stderr
+    );
 }

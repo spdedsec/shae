@@ -1405,7 +1405,19 @@ pub fn publish_package(
         || target_url.starts_with("/")
     {
         let local_dir = if let Some(stripped) = target_url.strip_prefix("file://") {
-            PathBuf::from(stripped)
+            let normalized = if cfg!(windows)
+                && stripped.starts_with('/')
+                && stripped.as_bytes().get(2) == Some(&b':')
+                && stripped
+                    .as_bytes()
+                    .get(1)
+                    .is_some_and(|b| b.is_ascii_alphabetic())
+            {
+                &stripped[1..]
+            } else {
+                stripped
+            };
+            PathBuf::from(normalized)
         } else {
             PathBuf::from(&target_url)
         };

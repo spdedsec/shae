@@ -205,19 +205,24 @@ pub fn strip_existing_payload(bytes: &mut Vec<u8>) {
 }
 
 /// Resolve the executable stub to use for building standalone binaries.
-/// Checks SHAE_STUB_PATH environment variable, CARGO_BIN_EXE_shae compile-time path,
-/// parent of /deps/ if running inside a cargo test runner, and finally current_exe().
+/// Checks SHAE_STUB_PATH and CARGO_BIN_EXE_shae runtime environment variables,
+/// traverses ancestors of current_exe() for Cargo `deps` or `build` output layouts,
+/// checks sibling `shae`/`shae.exe`, and finally falls back to current_exe().
 pub fn resolve_executable_stub() -> io::Result<PathBuf> {
     // 1. SHAE_STUB_PATH environment variable
-    if let Ok(path_str) = std::env::var("SHAE_STUB_PATH") {
+    if let Ok(path_str) = std::env::var("SHAE_STUB_PATH")
+        && !path_str.is_empty()
+    {
         let path = PathBuf::from(path_str);
         if path.exists() {
             return Ok(path);
         }
     }
 
-    // 2. CARGO_BIN_EXE_shae compile-time environment variable
-    if let Some(path_str) = option_env!("CARGO_BIN_EXE_shae") {
+    // 2. CARGO_BIN_EXE_shae runtime environment variable
+    if let Ok(path_str) = std::env::var("CARGO_BIN_EXE_shae")
+        && !path_str.is_empty()
+    {
         let path = PathBuf::from(path_str);
         if path.exists() {
             return Ok(path);
@@ -225,14 +230,29 @@ pub fn resolve_executable_stub() -> io::Result<PathBuf> {
     }
 
     // 3. Inspect current_exe()
+    let stub_name = if cfg!(windows) { "shae.exe" } else { "shae" };
     if let Ok(exe) = std::env::current_exe() {
-        if exe.to_string_lossy().contains("/deps/") {
-            // Under `cargo test`, current_exe is in target/{debug|release}/deps/
-            if let Some(target_dir) = exe.parent().and_then(|p| p.parent()) {
-                let candidate = target_dir.join(if cfg!(windows) { "shae.exe" } else { "shae" });
-                if candidate.exists() {
-                    return Ok(candidate);
+        let is_already_shae = exe
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case(stub_name));
+        if !is_already_shae {
+            for ancestor in exe.ancestors() {
+                if let Some(dir_name) = ancestor.file_name().and_then(|n| n.to_str())
+                    && (dir_name == "deps" || dir_name == "build")
+                    && let Some(profile_dir) = ancestor.parent()
+                {
+                    let candidate = profile_dir.join(stub_name);
+                    if candidate.exists() && candidate != exe {
+                        return Ok(candidate);
+                    }
                 }
+            }
+            if let Some(sibling) = exe.parent().map(|p| p.join(stub_name))
+                && sibling.exists()
+                && sibling != exe
+            {
+                return Ok(sibling);
             }
         }
         if exe.exists() {

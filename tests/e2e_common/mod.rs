@@ -258,11 +258,31 @@ impl MockRegistry {
             while !s_clone.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let mut buf = [0u8; 8192];
-                        if let Ok(n) = stream.read(&mut buf)
-                            && n > 0
-                        {
-                            let req = String::from_utf8_lossy(&buf[..n]);
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+                        let mut buf = Vec::new();
+                        let mut chunk = [0u8; 4096];
+                        loop {
+                            match stream.read(&mut chunk) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    buf.extend_from_slice(&chunk[..n]);
+                                    if buf.windows(4).any(|w| w == b"\r\n\r\n")
+                                        || buf.len() >= 65536
+                                    {
+                                        break;
+                                    }
+                                }
+                                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => {
+                                    continue;
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        if !buf.is_empty() {
+                            let req = String::from_utf8_lossy(&buf);
                             let mut lines = req.lines();
                             let req_line = lines.next().unwrap_or("");
                             let mut parts = req_line.split_whitespace();
@@ -293,6 +313,7 @@ Connection: close
 ";
                                 let _ = stream.write_all(not_found);
                             }
+                            let _ = stream.flush();
                         }
                     }
                     Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {

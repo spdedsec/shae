@@ -60,7 +60,7 @@ jobs:
       - name: Cargo Check Tests & Lints
         run: cargo check --tests --verbose
       - name: Run Cargo Tests
-        run: cargo test --all-targets --verbose
+        run: cargo test --all-targets --no-fail-fast --verbose
 
   stress-test:
     name: Multi-Module E2E Stress Suite
